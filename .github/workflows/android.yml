@@ -25,14 +25,19 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Fix JVM targets
+      - name: Force Java 17
         run: |
           python3 - <<'PY'
           from pathlib import Path
           p = Path("project/app/build.gradle.kts")
           s = p.read_text()
-          s = s.replace("JavaVersion.VERSION_1_8", "JavaVersion.VERSION_17")
-          s = s.replace('jvmTarget = "1.8"', 'jvmTarget = "17"')
+          s += """
+          
+          tasks.withType<JavaCompile>().configureEach {
+              sourceCompatibility = JavaVersion.VERSION_17.toString()
+              targetCompatibility = JavaVersion.VERSION_17.toString()
+          }
+          """
           p.write_text(s)
           PY
 
