@@ -1,0 +1,38 @@
+name: Build Android APK
+
+on:
+  push:
+    paths:
+      - 'azno-attendance-project.zip'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Extract project
+        run: |
+          unzip azno-attendance-project.zip -d project
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Build APK
+        run: |
+          cd project
+          chmod +x gradlew || true
+          gradle :app:assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: azno-attendance-apk
+          path: project/app/build/outputs/apk/debug/app-debug.apk
