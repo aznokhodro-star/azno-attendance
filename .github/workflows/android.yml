@@ -1,3 +1,4 @@
+
 name: Build Android APK
 
 on:
@@ -13,22 +14,31 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Extract project
-        run: |
-          unzip azno-attendance-project.zip -d project
+        run: unzip azno-attendance-project.zip -d project
 
       - name: Set up JDK
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
+      - name: Fix JVM targets
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("project/app/build.gradle.kts")
+          s = p.read_text()
+          s = s.replace("JavaVersion.VERSION_1_8", "JavaVersion.VERSION_17")
+          s = s.replace('jvmTarget = "1.8"', 'jvmTarget = "17"')
+          p.write_text(s)
+          PY
+
       - name: Build APK
         run: |
           cd project
-          chmod +x gradlew || true
           gradle :app:assembleDebug
 
       - name: Upload APK
