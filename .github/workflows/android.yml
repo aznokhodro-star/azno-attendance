@@ -25,21 +25,17 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Force Java 17
+      - name: Configure Java 17
         run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path("project/app/build.gradle.kts")
-          s = p.read_text()
-          s += """
-          
-          tasks.withType<JavaCompile>().configureEach {
-              sourceCompatibility = JavaVersion.VERSION_17.toString()
-              targetCompatibility = JavaVersion.VERSION_17.toString()
+          cat >> project/app/build.gradle.kts <<'EOF'
+
+          android {
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
           }
-          """
-          p.write_text(s)
-          PY
+          EOF
 
       - name: Build APK
         run: |
