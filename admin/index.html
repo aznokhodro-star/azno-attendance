@@ -1,0 +1,193 @@
+Mohammad hosein Sayyahi <aznokhodro@gmail.com>
+	
+4:00 AM (0 minutes ago)
+	
+	
+to me
+
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>پنل مدیریت از نو خودرو</title>
+<style>
+body{font-family:Tahoma;background:#f1f3f6;margin:0;padding:20px;color:#202b3c}
+main{max-width:750px;margin:auto}
+.card{background:white;padding:20px;border-radius:14px;margin:15px 0;box-shadow:0 2px 9px #0001}
+h2{color:#172b4d}
+input,button{box-sizing:border-box;width:100%;padding:13px;margin:7px 0;border-radius:8px;border:1px solid #ccd2dc;font-size:15px}
+button{background:#172b4d;color:white;cursor:pointer;border:0}
+button:disabled{opacity:.5}
+.employee{padding:12px;border-bottom:1px solid #ddd}
+.small{color:#667085;font-size:13px}
+.hidden{display:none}
+</style>
+</head>
+<body>
+<main>
+<h2>از نو خودرو | پنل مدیریت</h2>
+
+<section class="card" id="loginBox">
+<h3>ورود مدیر</h3>
+<input id="loginEmail" type="email" placeholder="ایمیل مدیر">
+<input id="loginPassword" type="password" placeholder="رمز عبور">
+<button id="loginBtn">ورود به پنل</button>
+<p id="loginMessage" class="small"></p>
+</section>
+
+<section id="dashboard" class="hidden">
+<div class="card">
+<h3>افزودن کارمند جدید</h3>
+<input id="employeeName" placeholder="نام و نام خانوادگی">
+<input id="employeeEmail" type="email" placeholder="جیمیل کارمند">
+<input id="employeePassword" type="password" placeholder="رمز اولیه کارمند">
+<button id="addBtn">ثبت کارمند</button>
+<p id="addMessage" class="small"></p>
+</div>
+
+<div class="card">
+<h3>فهرست کارکنان</h3>
+<div id="employeeList">در حال دریافت اطلاعات...</div>
+</div>
+
+<div class="card">
+<button id="logoutBtn">خروج از حساب مدیر</button>
+</div>
+</section>
+</main>
+
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+
+<script>
+const firebaseConfig = {
+  apiKey: "AIzaSyC6poeXHSz6JpW7P63CXRvrT-5v02IRK6",
+  authDomain: "azno-attendance.firebaseapp.com",
+  projectId: "azno-attendance",
+  storageBucket: "azno-attendance.firebasestorage.app",
+  messagingSenderId: "660291165553",
+  appId: "1:660291165553:web:88bdfa4a3a3c6de34daad0"
+};
+
+firebase.initializeApp(firebaseConfig);
+
+const auth = firebase.auth();
+const db = firebase.firestore();
+const secondaryApp = firebase.initializeApp(firebaseConfig, "EmployeeCreation");
+
+const managerUID = "eA2D0pm0KYUgBrvNTF9hX3jCn1y2";
+
+const $ = id => document.getElementById(id);
+
+function showDashboard() {
+  $("loginBox").classList.add("hidden");
+  $("dashboard").classList.remove("hidden");
+  loadEmployees();
+}
+
+auth.onAuthStateChanged(user => {
+  if (!user) return;
+  if (user.uid !== managerUID) {
+    auth.signOut();
+    $("loginMessage").textContent = "این حساب دسترسی مدیریت ندارد.";
+    return;
+  }
+  showDashboard();
+});
+
+$("loginBtn").onclick = async () => {
+  $("loginMessage").textContent = "در حال ورود...";
+  try {
+    await auth.signInWithEmailAndPassword(
+      $("loginEmail").value.trim(),
+      $("loginPassword").value
+    );
+  } catch (e) {
+    $("loginMessage").textContent = "خطا در ورود: " + e.message;
+  }
+};
+
+$("addBtn").onclick = async () => {
+  const name = $("employeeName").value.trim();
+  const email = $("employeeEmail").value.trim();
+  const password = $("employeePassword").value;
+
+  if (!name || !email || password.length < 6) {
+    $("addMessage").textContent =
+      "نام، ایمیل و رمز حداقل ۶ کاراکتری را وارد کنید.";
+    return;
+  }
+
+  $("addBtn").disabled = true;
+  $("addMessage").textContent = "در حال ساخت حساب...";
+
+  try {
+    const result = await secondaryApp.auth()
+      .createUserWithEmailAndPassword(email, password);
+
+    const uid = result.user.uid;
+
+    await db.collection("employees").doc(uid).set({
+      name: name,
+      email: email,
+      active: true,
+      createdAt: firebase.firestore.FieldValue.serverTimestamp()
+    });
+
+    await secondaryApp.auth().signOut();
+
+    $("addMessage").textContent = "کارمند با موفقیت اضافه شد.";
+    $("employeeName").value = "";
+    $("employeeEmail").value = "";
+    $("employeePassword").value = "";
+    loadEmployees();
+
+  } catch (e) {
+    $("addMessage").textContent = "خطا: " + e.message;
+    try { await secondaryApp.auth().signOut(); } catch (_) {}
+  } finally {
+    $("addBtn").disabled = false;
+  }
+};
+
+async function loadEmployees() {
+  $("employeeList").textContent = "در حال دریافت اطلاعات...";
+  try {
+    const snapshot = await db.collection("employees").get();
+    $("employeeList").innerHTML = "";
+
+    if (snapshot.empty) {
+      $("employeeList").textContent = "هنوز کارمندی ثبت نشده است.";
+      return;
+    }
+
+    snapshot.forEach(doc => {
+      const data = doc.data();
+      const item = document.createElement("div");
+      item.className = "employee";
+
+      const name = document.createElement("strong");
+      name.textContent = data.name || "بدون نام";
+
+      const email = document.createElement("div");
+      email.className = "small";
+      email.textContent = data.email || "";
+
+      const status = document.createElement("div");
+      status.className = "small";
+      status.textContent = data.active ? "فعال" : "غیرفعال";
+
+      item.append(name, email, status);
+      $("employeeList").appendChild(item);
+    });
+  } catch (e) {
+    $("employeeList").textContent = "خطا در دریافت فهرست: " + e.message;
+  }
+}
+
+$("logoutBtn").onclick = () => auth.signOut();
+</script>
+</body>
+</html>
