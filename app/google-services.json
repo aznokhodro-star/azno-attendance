@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "660291165553",
+    "project_id": "azno-attendance",
+    "storage_bucket": "azno-attendance.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:660291165553:android:1afb9247d14e89b54daad0",
+        "android_client_info": {
+          "package_name": "ir.aznokhodro.attendance"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAlcfMy4xukH8P2YBuBFDNoG1VPaX_TUVc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
