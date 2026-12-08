@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>پنل مدیریت از نو خودرو</title>
+  <style>
+    body {
+      font-family: Tahoma, Arial, sans-serif;
+      background: #f1f3f6;
+      margin: 0;
+      padding: 20px;
+      color: #17243b;
+    }
+    .container {
+      max-width: 700px;
+      margin: 30px auto;
+    }
+    .header, .card {
+      background: white;
+      padding: 22px;
+      border-radius: 14px;
+      margin-bottom: 18px;
+      box-shadow: 0 3px 12px #00000010;
+    }
+    h2 { color: #17243b; }
+    input, button {
+      box-sizing: border-box;
+      width: 100%;
+      padding: 13px;
+      margin: 7px 0;
+      border-radius: 8px;
+      font-size: 15px;
+    }
+    input {
+      border: 1px solid #ccd2dc;
+    }
+    button {
+      border: 0;
+      background: #17243b;
+      color: white;
+      cursor: pointer;
+    }
+    button:hover { background: #263d60; }
+    .employee {
+      padding: 12px;
+      border-bottom: 1px solid #eee;
+    }
+    .muted { color: #687386; font-size: 13px; }
+    #panel, #logout { display: none; }
+    #message { white-space: pre-wrap; color: #b3261e; }
+  </style>
+</head>
+<body>
+<div class="container">
+
+  <div class="header">
+    <h2>از نو خودرو</h2>
+    <div>سامانه مدیریت ورود و خروج کارکنان</div>
+  </div>
+
+  <div class="card" id="login">
+    <h3>ورود مدیر</h3>
+    <input id="email" type="email" placeholder="ایمیل مدیر">
+    <input id="password" type="password" placeholder="رمز عبور">
+    <button onclick="loginManager()">ورود به پنل</button>
+    <div id="message"></div>
+  </div>
+
+  <div id="panel">
+    <div class="card">
+      <h3>افزودن کارمند</h3>
+      <input id="employeeName" placeholder="نام و نام خانوادگی">
+      <input id="employeeEmail" type="email" placeholder="ایمیل کارمند">
+      <input id="employeePassword" type="password" placeholder="رمز اولیه کارمند">
+      <button onclick="addEmployee()">ثبت کارمند</button>
+      <div id="addMessage"></div>
+    </div>
+
+    <div class="card">
+      <h3>فهرست کارکنان</h3>
+      <div id="employees">در حال دریافت اطلاعات...</div>
+    </div>
+
+    <button id="logout" onclick="logoutManager()">خروج از پنل</button>
+  </div>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+
+<script>
+const firebaseConfig = {
+  apiKey: "AIzaSyC6poeXHSz6JpW7P63CXRvrT-5v02IRK6",
+  authDomain: "azno-attendance.firebaseapp.com",
+  projectId: "azno-attendance",
+  storageBucket: "azno-attendance.firebasestorage.app",
+  messagingSenderId: "660291165553",
+  appId: "1:660291165553:web:88bdfa4a3a3c6de34daad0"
+};
+
+firebase.initializeApp(firebaseConfig);
+
+const auth = firebase.auth();
+const db = firebase.firestore();
+
+const managerUID = "eA2D0pm0KYUgBrvNTF9hX3jCn1y2";
+
+function showMessage(id, text) {
+  document.getElementById(id).textContent = text;
+}
+
+async function loginManager() {
+  const email = document.getElementById("email").value.trim();
+  const password = document.getElementById("password").value;
+
+  try {
+    const result = await auth.signInWithEmailAndPassword(email, password);
+
+    if (result.user.uid !== managerUID) {
+      await auth.signOut();
+      showMessage("message", "این حساب اجازه ورود به پنل مدیریت را ندارد.");
+      return;
+    }
+
+    showPanel();
+  } catch (error) {
+    showMessage("message", "ورود ناموفق بود: " + error.message);
+  }
+}
+
+function showPanel() {
+  document.getElementById("login").style.display = "none";
+  document.getElementById("panel").style.display = "block";
+  document.getElementById("logout").style.display = "block";
+  loadEmployees();
+}
+
+async function logoutManager() {
+  await auth.signOut();
+  document.getElementById("login").style.display = "block";
+  document.getElementById("panel").style.display = "none";
+  document.getElementById("logout").style.display = "none";
+}
+
+auth.onAuthStateChanged(user => {
+  if (user && user.uid === managerUID) {
+    showPanel();
+  } else {
+    document.getElementById("login").style.display = "block";
+    document.getElementById("panel").style.display = "none";
+    document.getElementById("logout").style.display = "none";
+  }
+});
+
+async function addEmployee() {
+  const name = document.getElementById("employeeName").value.trim();
+  const email = document.getElementById("employeeEmail").value.trim();
+  const password = document.getElementById("employeePassword").value;
+
+  if (!name || !email || password.length < 6) {
+    showMessage("addMessage", "نام، ایمیل و رمز حداقل ۶ حرفی را وارد کنید.");
+    return;
+  }
+
+  if (!auth.currentUser || auth.currentUser.uid !== managerUID) {
+    showMessage("addMessage", "ابتدا با حساب مدیر وارد شوید.");
+    return;
+  }
+
+  let secondaryApp;
+
+  try {
+    secondaryApp = firebase.initializeApp(firebaseConfig, "employeeCreator");
+    const secondaryAuth = secondaryApp.auth();
+
+    const result = await secondaryAuth.createUserWithEmailAndPassword(email, password);
+    const employeeUID = result.user.uid;
+
+    await db.collection("employees").doc(employeeUID).set({
+      name: name,
+      email: email,
+      active: true,
+      createdAt: firebase.firestore.FieldValue.serverTimestamp()
+    });
+
+    await secondaryAuth.signOut();
+    await secondaryApp.delete();
+
+    document.getElementById("employeeName").value = "";
+    document.getElementById("employeeEmail").value = "";
+    document.getElementById("employeePassword").value = "";
+
+    showMessage("addMessage", "کارمند ثبت شد.");
+    loadEmployees();
+
+  } catch (error) {
+    if (secondaryApp) {
+      try { await secondaryApp.delete(); } catch (e) {}
+    }
+    showMessage("addMessage", "ثبت انجام نشد: " + error.message);
+  }
+}
+
+async function loadEmployees() {
+  const list = document.getElementById("employees");
+  list.textContent = "در حال دریافت اطلاعات...";
+
+  try {
+    const snapshot = await db.collection("employees").get();
+
+    if (snapshot.empty) {
+      list.textContent = "هنوز کارمندی ثبت نشده است.";
+      return;
+    }
+
+    list.innerHTML = "";
+
+    snapshot.forEach(doc => {
+      const employee = doc.data();
+      const item = document.createElement("div");
+      item.className = "employee";
+
+      const name = document.createElement("strong");
+      name.textContent = employee.name || "بدون نام";
+
+      const email = document.createElement("div");
+      email.className = "muted";
+      email.textContent = employee.email || "";
+
+      item.appendChild(name);
+      item.appendChild(email);
+      list.appendChild(item);
+    });
+
+  } catch (error) {
+    list.textContent = "خطا در دریافت کارکنان: " + error.message;
+  }
+}
+</script>
+</body>
+</html>
