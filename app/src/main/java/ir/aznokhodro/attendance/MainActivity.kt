@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -18,6 +19,8 @@ import androidx.core.app.ActivityCompat
 import com.google.android.gms.location.Geofence
 import com.google.android.gms.location.GeofencingRequest
 import com.google.android.gms.location.LocationServices
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
 
 class MainActivity : Activity() {
 
@@ -28,6 +31,11 @@ class MainActivity : Activity() {
 
     private lateinit var statusText: TextView
     private lateinit var historyText: TextView
+    private lateinit var emailInput: EditText
+    private lateinit var passwordInput: EditText
+
+    private val auth by lazy { FirebaseAuth.getInstance() }
+    private val db by lazy { FirebaseFirestore.getInstance() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -44,10 +52,29 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
         })
 
+        emailInput = EditText(this).apply {
+            hint = "ایمیل کارمند"
+            inputType = android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+        }
+        layout.addView(emailInput)
+
+        passwordInput = EditText(this).apply {
+            hint = "رمز عبور"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        layout.addView(passwordInput)
+
+        val loginButton = Button(this).apply {
+            text = "ورود به سامانه"
+            setOnClickListener { loginEmployee() }
+        }
+        layout.addView(loginButton)
+
         statusText = TextView(this).apply {
             textSize = 16f
             gravity = Gravity.CENTER
-            setPadding(0, 30, 0, 20)
+            setPadding(0, 25, 0, 20)
         }
         layout.addView(statusText)
 
@@ -67,12 +94,70 @@ class MainActivity : Activity() {
         refreshHistory()
     }
 
-    override fun onResume() {
-        super.onResume()
-        if (::historyText.isInitialized) refreshHistory()
+    private fun loginEmployee() {
+        val email = emailInput.text.toString().trim()
+        val password = passwordInput.text.toString()
+
+        if (email.isBlank() || password.isBlank()) {
+            statusText.text = "ایمیل و رمز عبور را وارد کنید."
+            return
+        }
+
+        statusText.text = "در حال بررسی اطلاعات ورود..."
+
+        auth.signInWithEmailAndPassword(email, password)
+            .addOnSuccessListener { result ->
+                val user = result.user
+
+                if (user == null) {
+                    statusText.text = "ورود ناموفق بود."
+                    return@addOnSuccessListener
+                }
+
+                db.collection("employees")
+                    .document(user.uid)
+                    .get()
+                    .addOnSuccessListener { document ->
+                        if (!document.exists()) {
+                            auth.signOut()
+                            statusText.text =
+                                "اطلاعات کارمند در سامانه ثبت نشده است."
+                            return@addOnSuccessListener
+                        }
+
+                        if (document.getBoolean("active") != true) {
+                            auth.signOut()
+                            statusText.text =
+                                "حساب کاربری شما غیرفعال است."
+                            return@addOnSuccessListener
+                        }
+
+                        val name = document.getString("name") ?: "کارمند"
+                        statusText.text =
+                            "خوش آمدید، $name\nورود شما موفق بود. محدوده محل کار را فعال کنید."
+                        Toast.makeText(
+                            this,
+                            "ورود موفقیت‌آمیز بود",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                    .addOnFailureListener { error ->
+                        statusText.text =
+                            "خطا در دریافت اطلاعات: ${error.message}"
+                    }
+            }
+            .addOnFailureListener { error ->
+                statusText.text =
+                    "ورود انجام نشد. ایمیل و رمز را بررسی کنید.\n${error.message}"
+            }
     }
 
     private fun checkPermissionsAndActivate() {
+        if (auth.currentUser == null) {
+            statusText.text = "ابتدا با ایمیل و رمز خود وارد شوید."
+            return
+        }
+
         val fineGranted = ActivityCompat.checkSelfPermission(
             this, Manifest.permission.ACCESS_FINE_LOCATION
         ) == PackageManager.PERMISSION_GRANTED
@@ -95,8 +180,8 @@ class MainActivity : Activity() {
             ) != PackageManager.PERMISSION_GRANTED
         ) {
             statusText.text =
-                "برای ثبت ورود و خروج در پس‌زمینه، مجوز مکان‌یابی همیشگی لازم است.\n" +
-                "در تنظیمات برنامه، دسترسی مکان را روی «همیشه مجاز» قرار بده."
+                "برای ثبت خودکار ورود و خروج در پس‌زمینه، دسترسی مکان را روی «همیشه مجاز» قرار دهید."
+
             val intent = Intent(
                 Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                 Uri.parse("package:$packageName")
@@ -113,7 +198,10 @@ class MainActivity : Activity() {
         permissions: Array<out String>,
         grantResults: IntArray
     ) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        super.onRequestPermissionsResult(
+            requestCode, permissions, grantResults
+        )
+
         if (requestCode == this.requestCode &&
             grantResults.isNotEmpty() &&
             grantResults[0] == PackageManager.PERMISSION_GRANTED
@@ -131,7 +219,7 @@ class MainActivity : Activity() {
             .setExpirationDuration(Geofence.NEVER_EXPIRE)
             .setTransitionTypes(
                 Geofence.GEOFENCE_TRANSITION_ENTER or
-                Geofence.GEOFENCE_TRANSITION_EXIT
+                    Geofence.GEOFENCE_TRANSITION_EXIT
             )
             .build()
 
@@ -141,6 +229,7 @@ class MainActivity : Activity() {
             .build()
 
         val intent = Intent(this, GeofenceReceiver::class.java)
+
         val pendingIntent = PendingIntent.getBroadcast(
             this,
             200,
@@ -153,11 +242,17 @@ class MainActivity : Activity() {
         try {
             client.addGeofences(request, pendingIntent)
                 .addOnSuccessListener {
-                    statusText.text = "محدوده محل کار با شعاع ۱۰۰ متر فعال شد."
-                    Toast.makeText(this, "محدوده فعال شد", Toast.LENGTH_LONG).show()
+                    statusText.text =
+                        "محدوده محل کار با شعاع ۱۰۰ متر فعال شد."
+                    Toast.makeText(
+                        this,
+                        "محدوده فعال شد",
+                        Toast.LENGTH_LONG
+                    ).show()
                 }
                 .addOnFailureListener { error ->
-                    statusText.text = "فعال‌سازی ناموفق بود: ${error.message}"
+                    statusText.text =
+                        "فعال‌سازی ناموفق بود: ${error.message}"
                 }
         } catch (e: SecurityException) {
             statusText.text = "مجوز مکان‌یابی کافی نیست."
@@ -167,6 +262,7 @@ class MainActivity : Activity() {
     private fun refreshHistory() {
         val prefs = getSharedPreferences("attendance", MODE_PRIVATE)
         val history = prefs.getString("events", "") ?: ""
+
         historyText.text = if (history.isBlank()) {
             "هنوز ورود یا خروجی ثبت نشده است."
         } else {
