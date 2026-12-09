@@ -6,6 +6,9 @@ import android.content.Intent
 import android.util.Log
 import com.google.android.gms.location.Geofence
 import com.google.android.gms.location.GeofencingEvent
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FieldValue
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -21,12 +24,17 @@ class GeofenceReceiver : BroadcastReceiver() {
             return
         }
 
-        val transition = event.geofenceTransition
-
-        val eventName = when (transition) {
-            Geofence.GEOFENCE_TRANSITION_ENTER -> "ورود به محل کار"
-            Geofence.GEOFENCE_TRANSITION_EXIT -> "خروج از محل کار"
+        val eventName = when (event.geofenceTransition) {
+            Geofence.GEOFENCE_TRANSITION_ENTER -> "ورود"
+            Geofence.GEOFENCE_TRANSITION_EXIT -> "خروج"
             else -> return
+        }
+
+        val user = FirebaseAuth.getInstance().currentUser
+
+        if (user == null) {
+            Log.e("AzNoAttendance", "کاربر وارد حساب نشده است.")
+            return
         }
 
         val currentTime = SimpleDateFormat(
@@ -34,28 +42,27 @@ class GeofenceReceiver : BroadcastReceiver() {
             Locale.getDefault()
         ).format(Date())
 
-        val record = "$eventName | $currentTime"
-
-        val prefs = context.getSharedPreferences(
-            "attendance",
-            Context.MODE_PRIVATE
+        val record = hashMapOf(
+            "userId" to user.uid,
+            "eventType" to eventName,
+            "deviceTime" to currentTime,
+            "timestamp" to FieldValue.serverTimestamp()
         )
 
-        val oldEvents = prefs.getString("events", "") ?: ""
-
-        val events = if (oldEvents.isBlank()) {
-            record
-        } else {
-            "$record\n$oldEvents"
-        }
-
-        val limitedEvents = events.lines().take(100).joinToString("\n")
-
-        prefs.edit()
-            .putString("events", limitedEvents)
-            .putString("last_event", record)
-            .apply()
-
-        Log.i("AzNoAttendance", record)
+        FirebaseFirestore.getInstance()
+            .collection("attendance")
+            .document(user.uid)
+            .collection("events")
+            .add(record)
+            .addOnSuccessListener {
+                Log.i("AzNoAttendance", "ثبت موفق: $eventName")
+            }
+            .addOnFailureListener { error ->
+                Log.e(
+                    "AzNoAttendance",
+                    "خطا در ثبت حضور و غیاب",
+                    error
+                )
+            }
     }
 }
