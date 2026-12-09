@@ -1,16 +1,9 @@
-Mohammad hosein Sayyahi <aznokhodro@gmail.com>
-	
-4:00 AM (0 minutes ago)
-	
-	
-to me
-
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>پنل مدیریت از نو خودرو</title>
+<title>سامانه حضور و غیاب از نو خودرو</title>
 <style>
 body{font-family:Tahoma;background:#f1f3f6;margin:0;padding:20px;color:#202b3c}
 main{max-width:750px;margin:auto}
@@ -20,23 +13,30 @@ input,button{box-sizing:border-box;width:100%;padding:13px;margin:7px 0;border-r
 button{background:#172b4d;color:white;cursor:pointer;border:0}
 button:disabled{opacity:.5}
 .employee{padding:12px;border-bottom:1px solid #ddd}
-.small{color:#667085;font-size:13px}
+.small{color:#667085;font-size:13px;line-height:1.8}
 .hidden{display:none}
 </style>
 </head>
 <body>
 <main>
-<h2>از نو خودرو | پنل مدیریت</h2>
+
+<h2>از نو خودرو | سامانه حضور و غیاب</h2>
 
 <section class="card" id="loginBox">
-<h3>ورود مدیر</h3>
-<input id="loginEmail" type="email" placeholder="ایمیل مدیر">
+<h3>ورود به سامانه</h3>
+<input id="loginEmail" type="email" placeholder="ایمیل یا جیمیل">
 <input id="loginPassword" type="password" placeholder="رمز عبور">
-<button id="loginBtn">ورود به پنل</button>
+<button id="loginBtn">ورود</button>
 <p id="loginMessage" class="small"></p>
 </section>
 
 <section id="dashboard" class="hidden">
+
+<div class="card">
+<h3>پنل مدیریت از نو خودرو</h3>
+<p class="small">مدیریت کارکنان</p>
+</div>
+
 <div class="card">
 <h3>افزودن کارمند جدید</h3>
 <input id="employeeName" placeholder="نام و نام خانوادگی">
@@ -54,7 +54,24 @@ button:disabled{opacity:.5}
 <div class="card">
 <button id="logoutBtn">خروج از حساب مدیر</button>
 </div>
+
 </section>
+
+<section id="employeeDashboard" class="hidden">
+
+<div class="card">
+<h3>پنل کارمند از نو خودرو</h3>
+<h3 id="employeeWelcome">خوش آمدید</h3>
+<p id="employeeEmail" class="small"></p>
+<p>ورود شما به سامانه با موفقیت انجام شد.</p>
+<p class="small">
+این صفحه مخصوص حساب کاربری شماست.
+</p>
+<button id="employeeLogoutBtn">خروج از حساب</button>
+</div>
+
+</section>
+
 </main>
 
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
@@ -75,37 +92,103 @@ firebase.initializeApp(firebaseConfig);
 
 const auth = firebase.auth();
 const db = firebase.firestore();
-const secondaryApp = firebase.initializeApp(firebaseConfig, "EmployeeCreation");
+
+const secondaryApp = firebase.initializeApp(
+  firebaseConfig,
+  "EmployeeCreation"
+);
 
 const managerUID = "eA2D0pm0KYUgBrvNTF9hX3jCn1y2";
 
 const $ = id => document.getElementById(id);
 
-function showDashboard() {
+function showLogin() {
+  $("loginBox").classList.remove("hidden");
+  $("dashboard").classList.add("hidden");
+  $("employeeDashboard").classList.add("hidden");
+}
+
+function showManager() {
   $("loginBox").classList.add("hidden");
+  $("employeeDashboard").classList.add("hidden");
   $("dashboard").classList.remove("hidden");
   loadEmployees();
 }
 
-auth.onAuthStateChanged(user => {
-  if (!user) return;
-  if (user.uid !== managerUID) {
-    auth.signOut();
-    $("loginMessage").textContent = "این حساب دسترسی مدیریت ندارد.";
+function showEmployee(data, user) {
+  $("loginBox").classList.add("hidden");
+  $("dashboard").classList.add("hidden");
+  $("employeeDashboard").classList.remove("hidden");
+
+  $("employeeWelcome").textContent =
+    "خوش آمدید " + (data.name || "");
+
+  $("employeeEmail").textContent =
+    user.email || "";
+}
+
+auth.onAuthStateChanged(async user => {
+  if (!user) {
+    showLogin();
     return;
   }
-  showDashboard();
+
+  if (user.uid === managerUID) {
+    showManager();
+    return;
+  }
+
+  try {
+    const employeeDoc = await db
+      .collection("employees")
+      .doc(user.uid)
+      .get();
+
+    if (!employeeDoc.exists) {
+      await auth.signOut();
+      $("loginMessage").textContent =
+        "این حساب در فهرست کارکنان ثبت نشده است.";
+      return;
+    }
+
+    const employeeData = employeeDoc.data();
+
+    if (employeeData.active !== true) {
+      await auth.signOut();
+      $("loginMessage").textContent =
+        "حساب کاربری شما غیرفعال است.";
+      return;
+    }
+
+    showEmployee(employeeData, user);
+
+  } catch (error) {
+    await auth.signOut();
+    $("loginMessage").textContent =
+      "خطا در بررسی حساب کارمند: " + error.message;
+  }
 });
 
 $("loginBtn").onclick = async () => {
+  const email = $("loginEmail").value.trim();
+  const password = $("loginPassword").value;
+
+  if (!email || !password) {
+    $("loginMessage").textContent =
+      "ایمیل و رمز عبور را وارد کنید.";
+    return;
+  }
+
+  $("loginBtn").disabled = true;
   $("loginMessage").textContent = "در حال ورود...";
+
   try {
-    await auth.signInWithEmailAndPassword(
-      $("loginEmail").value.trim(),
-      $("loginPassword").value
-    );
-  } catch (e) {
-    $("loginMessage").textContent = "خطا در ورود: " + e.message;
+    await auth.signInWithEmailAndPassword(email, password);
+  } catch (error) {
+    $("loginMessage").textContent =
+      "خطا در ورود: " + error.message;
+  } finally {
+    $("loginBtn").disabled = false;
   }
 };
 
@@ -138,28 +221,40 @@ $("addBtn").onclick = async () => {
 
     await secondaryApp.auth().signOut();
 
-    $("addMessage").textContent = "کارمند با موفقیت اضافه شد.";
+    $("addMessage").textContent =
+      "کارمند با موفقیت اضافه شد.";
+
     $("employeeName").value = "";
     $("employeeEmail").value = "";
     $("employeePassword").value = "";
+
     loadEmployees();
 
-  } catch (e) {
-    $("addMessage").textContent = "خطا: " + e.message;
-    try { await secondaryApp.auth().signOut(); } catch (_) {}
+  } catch (error) {
+    $("addMessage").textContent =
+      "خطا: " + error.message;
+
+    try {
+      await secondaryApp.auth().signOut();
+    } catch (_) {}
+
   } finally {
     $("addBtn").disabled = false;
   }
 };
 
 async function loadEmployees() {
-  $("employeeList").textContent = "در حال دریافت اطلاعات...";
+  $("employeeList").textContent =
+    "در حال دریافت اطلاعات...";
+
   try {
     const snapshot = await db.collection("employees").get();
+
     $("employeeList").innerHTML = "";
 
     if (snapshot.empty) {
-      $("employeeList").textContent = "هنوز کارمندی ثبت نشده است.";
+      $("employeeList").textContent =
+        "هنوز کارمندی ثبت نشده است.";
       return;
     }
 
@@ -177,17 +272,23 @@ async function loadEmployees() {
 
       const status = document.createElement("div");
       status.className = "small";
-      status.textContent = data.active ? "فعال" : "غیرفعال";
+      status.textContent =
+        data.active ? "فعال" : "غیرفعال";
 
       item.append(name, email, status);
       $("employeeList").appendChild(item);
     });
-  } catch (e) {
-    $("employeeList").textContent = "خطا در دریافت فهرست: " + e.message;
+
+  } catch (error) {
+    $("employeeList").textContent =
+      "خطا در دریافت فهرست: " + error.message;
   }
 }
 
 $("logoutBtn").onclick = () => auth.signOut();
+
+$("employeeLogoutBtn").onclick = () => auth.signOut();
+
 </script>
 </body>
 </html>
