@@ -5,6 +5,9 @@ import android.app.Activity
 import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -66,10 +69,37 @@ class MainActivity : Activity() {
         }
     }
 
+    private val navy = Color.rgb(9, 27, 56)
+    private val blue = Color.rgb(25, 105, 190)
+    private val silver = Color.rgb(220, 228, 239)
+    private val ink = Color.rgb(31, 48, 72)
+
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
+
+    private fun rounded(color: Int, stroke: Int = Color.TRANSPARENT): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = dp(18).toFloat()
+            if (stroke != Color.TRANSPARENT) setStroke(dp(1), stroke)
+        }
+
+    private fun styleButton(button: Button, primary: Boolean = true) {
+        button.setTextColor(Color.WHITE)
+        button.textSize = 15f
+        button.typeface = Typeface.DEFAULT_BOLD
+        button.isAllCaps = false
+        button.background = rounded(if (primary) blue else navy)
+        button.setPadding(dp(18), dp(14), dp(18), dp(14))
+        val params = button.layoutParams
+        params?.let { it.height = dp(54); button.layoutParams = it }
+    }
+
     private fun makeRoot(): LinearLayout {
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(32, 32, 32, 32)
+            setPadding(dp(20), dp(20), dp(20), dp(20))
+            setBackgroundColor(Color.rgb(242, 246, 251))
         }
     }
 
@@ -77,39 +107,61 @@ class MainActivity : Activity() {
         parent.addView(TextView(this).apply {
             this.text = text
             textSize = size
+            setTextColor(navy)
+            typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            setPadding(0, 12, 0, 22)
+            setPadding(0, dp(14), 0, dp(22))
         })
+    }
+
+    private fun styleInput(input: EditText) {
+        input.textSize = 16f
+        input.setTextColor(ink)
+        input.setHintTextColor(Color.rgb(125, 139, 158))
+        input.setPadding(dp(16), dp(14), dp(16), dp(14))
+        input.background = rounded(Color.WHITE, silver)
     }
 
     private fun showLoginScreen(message: String = "") {
         root = makeRoot()
-        addTitle(root, "از نو خودرو\nسامانه حضور و غیاب")
+        root.setPadding(dp(24), dp(30), dp(24), dp(24))
+        root.addView(TextView(this).apply {
+            text = "🚘"
+            textSize = 42f
+            gravity = Gravity.CENTER
+            setTextColor(blue)
+            setPadding(0, dp(12), 0, dp(4))
+        })
+        addTitle(root, "از نو خودرو\\nسامانه حضور و غیاب", 25f)
 
         emailInput = EditText(this).apply {
             hint = "ایمیل کارمند یا مدیر"
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
                 android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
         }
-        root.addView(emailInput)
+        styleInput(emailInput)
+        root.addView(emailInput, LinearLayout.LayoutParams(-1, dp(58)).apply { bottomMargin = dp(12) })
 
         passwordInput = EditText(this).apply {
             hint = "رمز عبور"
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
                 android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
-        root.addView(passwordInput)
+        styleInput(passwordInput)
+        root.addView(passwordInput, LinearLayout.LayoutParams(-1, dp(58)).apply { bottomMargin = dp(18) })
 
         root.addView(Button(this).apply {
             text = "ورود به سامانه"
+            styleButton(this)
             setOnClickListener { loginUser() }
-        })
+        }, LinearLayout.LayoutParams(-1, dp(56)))
 
         statusText = TextView(this).apply {
             text = message
-            textSize = 16f
+            textSize = 14f
+            setTextColor(ink)
             gravity = Gravity.CENTER
-            setPadding(0, 24, 0, 12)
+            setPadding(0, dp(24), 0, dp(12))
         }
         root.addView(statusText)
         setContentView(root)
@@ -190,6 +242,7 @@ class MainActivity : Activity() {
 
         root.addView(Button(this).apply {
             text = "فعال‌سازی محدوده محل کار (۱۰۰ متر)"
+            styleButton(this)
             setOnClickListener { checkPermissionsAndActivate() }
         })
 
@@ -200,6 +253,7 @@ class MainActivity : Activity() {
         root.addView(historyText)
         root.addView(Button(this).apply {
             text = "خروج از حساب"
+            styleButton(this, false)
             setOnClickListener { logout() }
         })
 
@@ -225,6 +279,7 @@ class MainActivity : Activity() {
 
         val refreshButton = Button(this).apply {
             text = "به‌روزرسانی گزارش‌ها"
+            styleButton(this)
             setOnClickListener { loadManagerData() }
         }
         content.addView(refreshButton)
@@ -260,6 +315,7 @@ class MainActivity : Activity() {
 
         content.addView(Button(this).apply {
             text = "خروج از حساب مدیر"
+            styleButton(this, false)
             setOnClickListener { logout() }
         })
 
@@ -400,8 +456,13 @@ class MainActivity : Activity() {
         return TextView(this).apply {
             text = message
             textSize = 15f
-            setPadding(14, 12, 14, 12)
-            setBackgroundColor(0xFFF1F3F6.toInt())
+            setTextColor(ink)
+            typeface = Typeface.DEFAULT
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            background = rounded(Color.WHITE, silver)
+            val params = LinearLayout.LayoutParams(-1, -2)
+            params.bottomMargin = dp(10)
+            layoutParams = params
         }
     }
 
