@@ -2,6 +2,7 @@ package ir.aznokhodro.attendance
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -29,6 +30,8 @@ import androidx.core.app.ActivityCompat
 import com.google.android.gms.location.Geofence
 import com.google.android.gms.location.GeofencingRequest
 import com.google.android.gms.location.LocationServices
+import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
@@ -49,7 +52,7 @@ class MainActivity : Activity() {
     private val managerUid = "eA2D0pm0KYUgBrvNTF9hX3jCn1y2"
     private val latitude = 35.38929732487915
     private val longitude = 51.59456277788627
-    private val radius = 100f
+    private val radius: Float get() = attendancePrefs.getFloat("geofenceRadius", 100f)
 
     private lateinit var root: LinearLayout
     private lateinit var statusText: TextView
@@ -273,111 +276,265 @@ class MainActivity : Activity() {
     private fun showManagerDashboard() {
         stopManagerClock()
         root = makeRoot()
+        root.setPadding(dp(14), dp(14), dp(14), dp(12))
         root.addView(makePersianDateTimeHeader(), LinearLayout.LayoutParams(-1, -2).apply {
-            bottomMargin = dp(14)
+            bottomMargin = dp(12)
         })
-        addTitle(root, "پنل مدیریت از نو خودرو", 23f)
 
         val scroll = ScrollView(this)
-        val content = makeRoot()
-        content.setPadding(0, 0, 0, 0)
-
-        val welcome = LinearLayout(this).apply {
+        val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(dp(18), dp(20), dp(18), dp(20))
+            setPadding(0, 0, 0, dp(12))
+            layoutDirection = android.view.View.LAYOUT_DIRECTION_RTL
+        }
+
+        val hero = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(20), dp(16), dp(20))
             background = rounded(navy)
         }
-        welcome.addView(TextView(this).apply {
-            text = "سلام مدیر گرامی 👋"
-            textSize = 21f
+        val heroText = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        heroText.addView(TextView(this).apply {
+            text = "از نو خودرو"
+            textSize = 25f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            gravity = Gravity.RIGHT
+        })
+        heroText.addView(TextView(this).apply {
+            text = "مدیریت حضور و غیاب کارکنان"
+            textSize = 14f
+            setTextColor(silver)
+            gravity = Gravity.RIGHT
+            setPadding(0, dp(7), 0, 0)
+        })
+        hero.addView(heroText, LinearLayout.LayoutParams(0, -2, 1f))
+        hero.addView(TextView(this).apply {
+            text = "مدیر\n●"
+            textSize = 17f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
+            background = rounded(Color.rgb(20, 74, 132), Color.rgb(62, 160, 235))
+            setPadding(dp(15), dp(10), dp(15), dp(10))
         })
-        welcome.addView(TextView(this).apply {
-            text = "به سامانه حضور و غیاب از نو خودرو خوش آمدید"
-            textSize = 13f
-            setTextColor(silver)
-            gravity = Gravity.CENTER
-            setPadding(0, dp(8), 0, 0)
-        })
-        content.addView(welcome, LinearLayout.LayoutParams(-1, -2).apply {
-            bottomMargin = dp(16)
+        content.addView(hero, LinearLayout.LayoutParams(-1, -2).apply {
+            bottomMargin = dp(14)
         })
 
-        val stats = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
-        stats.addView(makeStatCard("کل کارکنان", "—", Color.rgb(31, 105, 190), "statTotal"),
-            LinearLayout.LayoutParams(0, dp(100), 1f).apply { marginEnd = dp(5) })
-        stats.addView(makeStatCard("فعال", "—", Color.rgb(20, 150, 105), "statActive"),
-            LinearLayout.LayoutParams(0, dp(100), 1f).apply { marginStart = dp(5); marginEnd = dp(5) })
-        stats.addView(makeStatCard("غیرفعال", "—", Color.rgb(190, 62, 72), "statInactive"),
-            LinearLayout.LayoutParams(0, dp(100), 1f).apply { marginStart = dp(5) })
-        content.addView(stats, LinearLayout.LayoutParams(-1, -2).apply {
-            bottomMargin = dp(18)
-        })
+        val stats = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        stats.addView(makeStatCard("کل کارکنان", "—", Color.rgb(20, 72, 132), "statTotal"),
+            LinearLayout.LayoutParams(0, dp(94), 1f).apply { marginEnd = dp(4) })
+        stats.addView(makeStatCard("فعال", "—", Color.rgb(14, 145, 91), "statActive"),
+            LinearLayout.LayoutParams(0, dp(94), 1f).apply { marginStart = dp(4); marginEnd = dp(4) })
+        stats.addView(makeStatCard("غیرفعال", "—", Color.rgb(190, 48, 61), "statInactive"),
+            LinearLayout.LayoutParams(0, dp(94), 1f).apply { marginStart = dp(4) })
+        content.addView(stats, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
 
-        val intro = TextView(this).apply {
-            text = "کارکنان مجموعه"
+        content.addView(TextView(this).apply {
+            text = "مدیریت سریع"
             textSize = 19f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(navy)
-            gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
-            setPadding(dp(4), dp(8), dp(4), dp(8))
-        }
-        content.addView(intro)
-
-        val refreshButton = Button(this).apply {
-            text = "به‌روزرسانی گزارش‌ها"
-            styleButton(this)
-            setOnClickListener { loadManagerData() }
-        }
-        content.addView(refreshButton)
-
-        statusText = TextView(this).apply {
-            text = "برای دریافت فهرست و گزارش‌ها، دکمه به‌روزرسانی را بزنید."
-            textSize = 14f
-            setPadding(0, 14, 0, 14)
-        }
-        content.addView(statusText)
-
-        content.addView(TextView(this).apply {
-            text = "فهرست کارکنان"
-            textSize = 19f
-            setPadding(0, 18, 0, 8)
+            gravity = Gravity.RIGHT
+            setPadding(dp(3), dp(6), dp(3), dp(8))
         })
+        val actions1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        actions1.addView(managerActionButton("＋ افزودن کارمند") { showAddEmployeeDialog() },
+            LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginEnd = dp(5) })
+        actions1.addView(managerActionButton("♙ فهرست کارکنان") {
+            findManagerContainer("employeesContainer")?.let {
+                it.requestFocus()
+                scroll.smoothScrollTo(0, it.top)
+            }
+        }, LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginStart = dp(5) })
+        content.addView(actions1)
+        val actions2 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(8), 0, dp(10))
+        }
+        actions2.addView(managerActionButton("▤ گزارش‌ها") {
+            findManagerContainer("reportsContainer")?.let { scroll.smoothScrollTo(0, it.top) }
+            loadManagerData()
+        }, LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginEnd = dp(5) })
+        actions2.addView(managerActionButton("⚙ تنظیمات") {
+            showManagerSettings()
+        }, LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginStart = dp(5) })
+        content.addView(actions2)
+
+        content.addView(sectionHeading("فهرست کارکنان"))
         val employeesContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             tag = "employeesContainer"
         }
         content.addView(employeesContainer)
 
-        content.addView(TextView(this).apply {
-            text = "آخرین رویدادهای ورود و خروج"
-            textSize = 19f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(navy)
-            setPadding(0, dp(22), 0, dp(10))
-        })
+        content.addView(sectionHeading("آخرین ورود و خروج‌ها"))
         val reportsContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             tag = "reportsContainer"
         }
         content.addView(reportsContainer)
 
+        statusText = TextView(this).apply {
+            text = "در حال دریافت اطلاعات..."
+            textSize = 13f
+            setTextColor(ink)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(8), 0, dp(8))
+        }
+        content.addView(statusText)
+        content.addView(Button(this).apply {
+            text = "به‌روزرسانی اطلاعات"
+            styleButton(this)
+            setOnClickListener { loadManagerData() }
+        })
         content.addView(Button(this).apply {
             text = "خروج از حساب مدیر"
             styleButton(this, false)
             setOnClickListener { logout() }
-        })
+        }, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(8) })
 
         scroll.addView(content)
-        root.addView(scroll)
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
         loadManagerData()
+    }
+
+    private fun sectionHeading(label: String): TextView = TextView(this).apply {
+        text = label
+        textSize = 19f
+        typeface = Typeface.DEFAULT_BOLD
+        setTextColor(navy)
+        gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+        setPadding(dp(4), dp(14), dp(4), dp(8))
+    }
+
+    private fun managerActionButton(label: String, action: () -> Unit): Button =
+        Button(this).apply {
+            text = label
+            styleButton(this)
+            textSize = 14f
+            setOnClickListener { action() }
+        }
+
+    private fun showAddEmployeeDialog() {
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+        }
+        val nameInput = EditText(this).apply { hint = "نام و نام خانوادگی" }
+        val emailInput = EditText(this).apply {
+            hint = "ایمیل کارمند"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+        }
+        val passwordInput = EditText(this).apply {
+            hint = "رمز اولیه (حداقل ۶ کاراکتر)"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        listOf(nameInput, emailInput, passwordInput).forEach {
+            styleInput(it)
+            form.addView(it, LinearLayout.LayoutParams(-1, dp(54)).apply {
+                bottomMargin = dp(10)
+            })
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("افزودن کارمند جدید")
+            .setView(form)
+            .setNegativeButton("انصراف", null)
+            .setPositiveButton("ثبت کارمند", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val name = nameInput.text.toString().trim()
+                val email = emailInput.text.toString().trim()
+                val password = passwordInput.text.toString()
+                if (name.isBlank() || email.isBlank() || password.length < 6) {
+                    Toast.makeText(this, "نام، ایمیل و رمز حداقل ۶ کاراکتری را کامل کنید.", Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = false
+                createEmployeeAccount(name, email, password, dialog)
+            }
+        }
+        dialog.show()
+    }
+
+    private fun createEmployeeAccount(name: String, email: String, password: String, dialog: AlertDialog) {
+        try {
+            val defaultOptions = FirebaseApp.getInstance().options
+            val secondaryOptions = FirebaseOptions.Builder()
+                .setApplicationId(defaultOptions.applicationId!!)
+                .setApiKey(defaultOptions.apiKey!!)
+                .setProjectId(defaultOptions.projectId!!)
+                .setGcmSenderId(defaultOptions.gcmSenderId!!)
+                .build()
+            val secondaryApp = FirebaseApp.getApps(this).firstOrNull {
+                it.name == "EmployeeCreation"
+            } ?: FirebaseApp.initializeApp(this, secondaryOptions, "EmployeeCreation")
+            val secondaryAuth = FirebaseAuth.getInstance(secondaryApp)
+            secondaryAuth.createUserWithEmailAndPassword(email, password)
+                .addOnSuccessListener { result ->
+                    val uid = result.user?.uid
+                    if (uid == null) {
+                        Toast.makeText(this, "ساخت حساب ناموفق بود.", Toast.LENGTH_LONG).show()
+                        dialog.dismiss()
+                        return@addOnSuccessListener
+                    }
+                    db.collection("employees").document(uid).set(
+                        mapOf(
+                            "name" to name,
+                            "email" to email,
+                            "active" to true,
+                            "createdAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()
+                        )
+                    ).addOnSuccessListener {
+                        secondaryAuth.signOut()
+                        dialog.dismiss()
+                        Toast.makeText(this, "کارمند با موفقیت اضافه شد.", Toast.LENGTH_LONG).show()
+                        loadManagerData()
+                    }.addOnFailureListener { error ->
+                        secondaryAuth.signOut()
+                        Toast.makeText(this, "حساب ساخته شد اما ذخیره اطلاعات ناموفق بود: ${error.message}", Toast.LENGTH_LONG).show()
+                    }
+                }
+                .addOnFailureListener { error ->
+                    Toast.makeText(this, "خطا در ساخت حساب: ${error.message}", Toast.LENGTH_LONG).show()
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.isEnabled = true
+                }
+        } catch (error: Exception) {
+            Toast.makeText(this, "خطا در آماده‌سازی ثبت کارمند: ${error.message}", Toast.LENGTH_LONG).show()
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.isEnabled = true
+        }
+    }
+
+    private fun showManagerSettings() {
+        val radiusInput = EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            setText(radius.toInt().toString())
+            hint = "شعاع به متر"
+        }
+        AlertDialog.Builder(this)
+            .setTitle("تنظیمات محدوده محل کار")
+            .setMessage("مختصات محل کار فعلی ثابت است. شعاع مجاز ثبت ورود و خروج را به متر وارد کنید.")
+            .setView(radiusInput)
+            .setNegativeButton("انصراف", null)
+            .setPositiveButton("ذخیره") { _, _ ->
+                val value = radiusInput.text.toString().toFloatOrNull()
+                if (value == null || value < 50f || value > 1000f) {
+                    Toast.makeText(this, "شعاع باید بین ۵۰ تا ۱۰۰۰ متر باشد.", Toast.LENGTH_LONG).show()
+                } else {
+                    attendancePrefs.edit().putFloat("geofenceRadius", value).apply()
+                    Toast.makeText(this, "شعاع محدوده روی ${value.toInt()} متر ذخیره شد. برای اعمال، محدوده را دوباره فعال کنید.", Toast.LENGTH_LONG).show()
+                }
+            }
+            .show()
     }
 
     private fun persianDigits(value: String): String {
@@ -520,13 +677,45 @@ class MainActivity : Activity() {
                     val isFemale = (data["isFemale"] as? Boolean)
                         ?: name.startsWith("خانم") || genderValue.contains("زن") ||
                            genderValue.contains("female", ignoreCase = true)
-                    employeesContainer.addView(makePersonCard(
+                    val employeeCard = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        background = rounded(Color.WHITE, silver)
+                        setPadding(dp(8), dp(6), dp(8), dp(6))
+                    }
+                    employeeCard.addView(makePersonCard(
                         name,
                         email,
                         if (active) "فعال" else "غیرفعال",
                         if (isFemale) R.drawable.avatar_female else R.drawable.avatar_male,
                         active
                     ))
+                    if (employee.id != managerUid) {
+                        employeeCard.addView(Button(this).apply {
+                            text = if (active) "غیرفعال‌کردن / حذف از فهرست" else "فعال‌سازی مجدد"
+                            styleButton(this, !active)
+                            setOnClickListener {
+                                val newActive = !active
+                                AlertDialog.Builder(this@MainActivity)
+                                    .setTitle(if (newActive) "فعال‌سازی کارمند" else "غیرفعال‌سازی کارمند")
+                                    .setMessage(if (newActive) "این کارمند دوباره امکان ورود خواهد داشت." else "حساب از فهرست فعال خارج می‌شود و ورود او مسدود خواهد شد. حساب ورود اصلی حذف نمی‌شود.")
+                                    .setNegativeButton("انصراف", null)
+                                    .setPositiveButton("تأیید") { _, _ ->
+                                        db.collection("employees").document(employee.id)
+                                            .update("active", newActive)
+                                            .addOnSuccessListener {
+                                                Toast.makeText(this@MainActivity, "وضعیت کارمند به‌روزرسانی شد.", Toast.LENGTH_SHORT).show()
+                                                loadManagerData()
+                                            }
+                                            .addOnFailureListener { error ->
+                                                Toast.makeText(this@MainActivity, "خطا: ${error.message}", Toast.LENGTH_LONG).show()
+                                            }
+                                    }.show()
+                            }
+                        }, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(6) })
+                    }
+                    employeesContainer.addView(employeeCard, LinearLayout.LayoutParams(-1, -2).apply {
+                        bottomMargin = dp(10)
+                    })
                 }
 
                 loadEmployeeEvents(employees, 0, mutableListOf())
