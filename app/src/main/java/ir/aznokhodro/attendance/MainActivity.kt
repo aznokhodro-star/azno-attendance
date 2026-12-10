@@ -578,7 +578,6 @@ class MainActivity : Activity() {
         }
         actions2.addView(managerActionButton("▤ گزارش‌ها") {
             findManagerContainer("reportsContainer")?.let { scroll.smoothScrollTo(0, it.top) }
-            loadManagerData()
         }, LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginEnd = dp(5) })
         actions2.addView(managerActionButton("⚙ تنظیمات") {
             showManagerSettings()
@@ -590,7 +589,6 @@ class MainActivity : Activity() {
         }
         actions3.addView(managerActionButton("▦ گزارش کارکرد ماهانه") {
             findManagerContainer("monthlyContainer")?.let { scroll.smoothScrollTo(0, it.top) }
-            loadManagerData()
         }, LinearLayout.LayoutParams(-1, dp(52)))
         content.addView(actions3)
 
@@ -1349,10 +1347,26 @@ class MainActivity : Activity() {
             return
         }
 
+        // فقط رویدادهای ماه جاری دریافت می‌شوند؛ از دانلود کل تاریخچه هر کارمند جلوگیری می‌کند.
+        val zone = TimeZone.getTimeZone("Asia/Tehran")
+        val calendar = java.util.Calendar.getInstance(zone)
+        calendar.set(java.util.Calendar.DAY_OF_MONTH, 1)
+        calendar.set(java.util.Calendar.HOUR_OF_DAY, 0)
+        calendar.set(java.util.Calendar.MINUTE, 0)
+        calendar.set(java.util.Calendar.SECOND, 0)
+        calendar.set(java.util.Calendar.MILLISECOND, 0)
+        val monthStart = calendar.timeInMillis
+        calendar.add(java.util.Calendar.MONTH, 1)
+        val monthEnd = calendar.timeInMillis
+
         val requests = employees.map { employee ->
             db.collection("attendance")
                 .document(employee.id)
                 .collection("events")
+                .whereGreaterThanOrEqualTo("deviceTimestamp", monthStart)
+                .whereLessThan("deviceTimestamp", monthEnd)
+                .orderBy("deviceTimestamp", com.google.firebase.firestore.Query.Direction.DESCENDING)
+                .limit(200)
                 .get()
         }
 
@@ -1412,7 +1426,8 @@ class MainActivity : Activity() {
         }
 
         events.sortByDescending { it.sortTime }
-        events.forEach { event ->
+        // نمایش آخرین ۱۰ رویداد برای سبک ماندن پنل؛ محاسبه ماهانه از داده‌های ماه جاری انجام می‌شود.
+        events.take(10).forEach { event ->
             val typeLabel = when (event.eventType) {
                 "ورود" -> "ورود"
                 "خروج" -> "خروج"
