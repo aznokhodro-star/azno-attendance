@@ -13,7 +13,6 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.icu.util.PersianCalendar
 import java.util.TimeZone
 import android.provider.Settings
 import android.view.Gravity
@@ -436,9 +435,13 @@ class MainActivity : Activity() {
 
         fun updateClock() {
             val now = System.currentTimeMillis()
-            val calendar = PersianCalendar(zone).apply { timeInMillis = now }
-            val dayName = weekdayNames[(calendar.get(PersianCalendar.DAY_OF_WEEK) - 1).coerceIn(0, 6)]
-            val dateText = "${calendar.get(PersianCalendar.DAY_OF_MONTH)} ${monthNames[calendar.get(PersianCalendar.MONTH)]} ${calendar.get(PersianCalendar.YEAR)}"
+            val persianLocale = Locale("fa", "IR")
+            val dayName = java.text.SimpleDateFormat("EEEE", persianLocale).apply {
+                timeZone = zone
+            }.format(Date(now))
+            val dateText = java.text.SimpleDateFormat("d MMMM yyyy", persianLocale).apply {
+                timeZone = zone
+            }.format(Date(now))
             val timeText = java.text.SimpleDateFormat("HH:mm:ss", Locale.US).apply {
                 timeZone = zone
             }.format(Date(now))
