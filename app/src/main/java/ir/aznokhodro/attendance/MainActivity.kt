@@ -470,13 +470,17 @@ class MainActivity : Activity() {
     }
 
     private fun findManagerContainer(tagName: String): LinearLayout? {
-        val scroll = root.getChildAt(1) as? ScrollView ?: return null
-        val content = scroll.getChildAt(0) as? LinearLayout ?: return null
-        for (i in 0 until content.childCount) {
-            val child = content.getChildAt(i)
-            if (child is LinearLayout && child.tag == tagName) return child
+        fun findTagged(view: android.view.View): LinearLayout? {
+            if (view is LinearLayout && view.tag == tagName) return view
+            if (view is android.view.ViewGroup) {
+                for (i in 0 until view.childCount) {
+                    val found = findTagged(view.getChildAt(i))
+                    if (found != null) return found
+                }
+            }
+            return null
         }
-        return null
+        return findTagged(root)
     }
 
     private fun loadManagerData() {
