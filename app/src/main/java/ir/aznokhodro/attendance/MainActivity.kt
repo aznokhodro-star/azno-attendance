@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.Gravity
 import android.widget.Button
 import android.widget.EditText
@@ -292,7 +293,7 @@ class MainActivity : Activity() {
 
         db.collection("employees").get()
             .addOnSuccessListener { employeeSnapshot ->
-                val employees = employeeSnapshot.documents
+                val employees = employeeSnapshot.documents.filter { it.id != managerUid }
                 if (employees.isEmpty()) {
                     employeesContainer.addView(makeMessage("هنوز کارمندی ثبت نشده است."))
                     statusText.text = "فهرست کارکنان دریافت شد."
