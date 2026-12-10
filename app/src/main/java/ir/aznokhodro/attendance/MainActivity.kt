@@ -1343,53 +1343,60 @@ class MainActivity : Activity() {
         index: Int,
         allEvents: MutableList<AttendanceItem>
     ) {
-        if (index >= employees.size) {
+        // دریافت سوابق همه کارکنان به‌صورت هم‌زمان، نه زنجیره‌ای
+        if (employees.isEmpty()) {
             renderManagerReports(allEvents)
             return
         }
 
-        val employee = employees[index]
-        val employeeName = employee.getString("name") ?: "بدون نام"
+        val requests = employees.map { employee ->
+            db.collection("attendance")
+                .document(employee.id)
+                .collection("events")
+                .get()
+        }
 
-        db.collection("attendance")
-            .document(employee.id)
-            .collection("events")
-            .get()
-            .addOnSuccessListener { eventSnapshot ->
-                eventSnapshot.documents.forEach { eventDoc ->
-                    val data = eventDoc.data ?: return@forEach
-                    val serverMillis = eventDoc.getTimestamp("timestamp")?.toDate()?.time
-                    val deviceMillis = eventDoc.getLong("deviceTimestamp")
-                    val sortTime = serverMillis ?: deviceMillis ?: 0L
-                    val displayTime = eventDoc.getString("deviceTime")
-                        ?: if (sortTime > 0L) {
-                            SimpleDateFormat("yyyy/MM/dd - HH:mm:ss", Locale.getDefault())
-                                .format(Date(sortTime))
-                        } else {
-                            "زمان نامشخص"
+        com.google.android.gms.tasks.Tasks.whenAllComplete(requests)
+            .addOnSuccessListener { completedTasks ->
+                completedTasks.forEachIndexed { employeeIndex, task ->
+                    val employee = employees[employeeIndex]
+                    val employeeName = employee.getString("name") ?: "بدون نام"
+
+                    if (task.isSuccessful) {
+                        val eventSnapshot = task.result as? com.google.firebase.firestore.QuerySnapshot
+                        eventSnapshot?.documents?.forEach { eventDoc ->
+                            val serverMillis = eventDoc.getTimestamp("timestamp")?.toDate()?.time
+                            val deviceMillis = eventDoc.getLong("deviceTimestamp")
+                            val sortTime = serverMillis ?: deviceMillis ?: 0L
+                            val displayTime = eventDoc.getString("deviceTime")
+                                ?: if (sortTime > 0L) {
+                                    SimpleDateFormat("yyyy/MM/dd - HH:mm:ss", Locale.getDefault())
+                                        .format(Date(sortTime))
+                                } else {
+                                    "زمان نامشخص"
+                                }
+
+                            allEvents.add(
+                                AttendanceItem(
+                                    employeeName = employeeName,
+                                    eventType = eventDoc.getString("eventType") ?: "نامشخص",
+                                    displayTime = displayTime,
+                                    sortTime = sortTime
+                                )
+                            )
                         }
-
-                    allEvents.add(
-                        AttendanceItem(
-                            employeeName = employeeName,
-                            eventType = eventDoc.getString("eventType") ?: "نامشخص",
-                            displayTime = displayTime,
-                            sortTime = sortTime
+                    } else {
+                        allEvents.add(
+                            AttendanceItem(
+                                employeeName = employeeName,
+                                eventType = "خطا در دریافت سوابق",
+                                displayTime = "",
+                                sortTime = 0L
+                            )
                         )
-                    )
+                    }
                 }
-                loadEmployeeEvents(employees, index + 1, allEvents)
-            }
-            .addOnFailureListener { error ->
-                allEvents.add(
-                    AttendanceItem(
-                        employeeName = employeeName,
-                        eventType = "خطا در دریافت سوابق: ${error.message}",
-                        displayTime = "",
-                        sortTime = 0L
-                    )
-                )
-                loadEmployeeEvents(employees, index + 1, allEvents)
+                renderManagerReports(allEvents)
             }
     }
 
