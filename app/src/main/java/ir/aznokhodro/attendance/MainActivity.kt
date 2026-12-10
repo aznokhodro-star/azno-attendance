@@ -16,6 +16,7 @@ import android.view.Gravity
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ImageView
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -125,12 +126,13 @@ class MainActivity : Activity() {
     private fun showLoginScreen(message: String = "") {
         root = makeRoot()
         root.setPadding(dp(24), dp(30), dp(24), dp(24))
-        root.addView(TextView(this).apply {
-            text = "🚘"
-            textSize = 42f
+        root.addView(ImageView(this).apply {
+            setImageResource(R.drawable.azno_logo)
+            adjustViewBounds = true
+            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+            setPadding(0, dp(8), 0, dp(8))
+        }, LinearLayout.LayoutParams(dp(112), dp(112)).apply {
             gravity = Gravity.CENTER
-            setTextColor(blue)
-            setPadding(0, dp(12), 0, dp(4))
         })
         addTitle(root, "از نو خودرو\nسامانه حضور و غیاب", 25f)
 
