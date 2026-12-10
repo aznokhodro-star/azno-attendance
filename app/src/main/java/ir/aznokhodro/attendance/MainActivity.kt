@@ -8,11 +8,11 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
 import android.view.Gravity
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.app.ActivityCompat
@@ -20,15 +20,28 @@ import com.google.android.gms.location.Geofence
 import com.google.android.gms.location.GeofencingRequest
 import com.google.android.gms.location.LocationServices
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private data class AttendanceItem(
+    val employeeName: String,
+    val eventType: String,
+    val displayTime: String,
+    val sortTime: Long
+)
 
 class MainActivity : Activity() {
 
     private val requestCode = 100
+    private val managerUid = "eA2D0pm0KYUgBrvNTF9hX3jCn1y2"
     private val latitude = 35.38929732487915
     private val longitude = 51.59456277788627
     private val radius = 100f
 
+    private lateinit var root: LinearLayout
     private lateinit var statusText: TextView
     private lateinit var historyText: TextView
     private lateinit var emailInput: EditText
@@ -42,68 +55,66 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        showLoginScreen()
+    }
 
-        val layout = LinearLayout(this).apply {
+    override fun onResume() {
+        super.onResume()
+        if (::historyText.isInitialized && auth.currentUser?.uid != managerUid) {
+            refreshHistory()
+        }
+    }
+
+    private fun makeRoot(): LinearLayout {
+        return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
             setPadding(32, 32, 32, 32)
         }
+    }
 
-        layout.addView(TextView(this).apply {
-            text = "از نو خودرو\\nسامانه حضور و غیاب"
-            textSize = 24f
+    private fun addTitle(parent: LinearLayout, text: String, size: Float = 23f) {
+        parent.addView(TextView(this).apply {
+            this.text = text
+            textSize = size
             gravity = Gravity.CENTER
+            setPadding(0, 12, 0, 22)
         })
+    }
+
+    private fun showLoginScreen(message: String = "") {
+        root = makeRoot()
+        addTitle(root, "از نو خودرو\nسامانه حضور و غیاب")
 
         emailInput = EditText(this).apply {
-            hint = "ایمیل کارمند"
+            hint = "ایمیل کارمند یا مدیر"
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
                 android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
         }
-        layout.addView(emailInput)
+        root.addView(emailInput)
 
         passwordInput = EditText(this).apply {
             hint = "رمز عبور"
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
                 android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
-        layout.addView(passwordInput)
+        root.addView(passwordInput)
 
-        val loginButton = Button(this).apply {
+        root.addView(Button(this).apply {
             text = "ورود به سامانه"
-            setOnClickListener { loginEmployee() }
-        }
-        layout.addView(loginButton)
+            setOnClickListener { loginUser() }
+        })
 
         statusText = TextView(this).apply {
+            text = message
             textSize = 16f
             gravity = Gravity.CENTER
-            setPadding(0, 25, 0, 20)
+            setPadding(0, 24, 0, 12)
         }
-        layout.addView(statusText)
-
-        val activateButton = Button(this).apply {
-            text = "فعال‌سازی محدوده محل کار"
-            setOnClickListener { checkPermissionsAndActivate() }
-        }
-        layout.addView(activateButton)
-
-        historyText = TextView(this).apply {
-            textSize = 15f
-            setPadding(0, 30, 0, 0)
-        }
-        layout.addView(historyText)
-
-        setContentView(layout)
-        refreshHistory()
+        root.addView(statusText)
+        setContentView(root)
     }
 
-    override fun onResume() {
-        super.onResume()
-        refreshHistory()
-    }
-
-    private fun loginEmployee() {
+    private fun loginUser() {
         val email = emailInput.text.toString().trim()
         val password = passwordInput.text.toString()
 
@@ -113,7 +124,6 @@ class MainActivity : Activity() {
         }
 
         statusText.text = "در حال بررسی اطلاعات ورود..."
-
         auth.signInWithEmailAndPassword(email, password)
             .addOnSuccessListener { result ->
                 val user = result.user
@@ -122,47 +132,282 @@ class MainActivity : Activity() {
                     return@addOnSuccessListener
                 }
 
-                db.collection("employees")
-                    .document(user.uid)
-                    .get()
+                if (user.uid == managerUid) {
+                    attendancePrefs.edit().remove("userId").remove("employeeName").apply()
+                    showManagerDashboard()
+                    return@addOnSuccessListener
+                }
+
+                db.collection("employees").document(user.uid).get()
                     .addOnSuccessListener { document ->
                         if (!document.exists()) {
                             auth.signOut()
-                            statusText.text = "اطلاعات کارمند در سامانه ثبت نشده است."
+                            showLoginScreen("اطلاعات کارمند در سامانه ثبت نشده است.")
                             return@addOnSuccessListener
                         }
 
                         if (document.getBoolean("active") != true) {
                             auth.signOut()
-                            statusText.text = "حساب کاربری شما غیرفعال است."
+                            showLoginScreen("حساب کاربری شما غیرفعال است.")
                             return@addOnSuccessListener
                         }
 
                         val name = document.getString("name") ?: "کارمند"
-
-                        // شناسه کارمند را روی دستگاه نگه می‌داریم تا گیرنده GPS
-                        // حتی پس از بسته‌شدن یا اجرای مجدد فرایند برنامه آن را داشته باشد.
                         attendancePrefs.edit()
                             .putString("userId", user.uid)
                             .putString("employeeName", name)
                             .apply()
-
-                        statusText.text =
-                            "خوش آمدید، $name\\nورود موفق بود. محدوده محل کار را فعال کنید."
-                        Toast.makeText(
-                            this,
-                            "ورود موفقیت‌آمیز بود",
-                            Toast.LENGTH_LONG
-                        ).show()
+                        showEmployeeDashboard(name)
                     }
                     .addOnFailureListener { error ->
-                        statusText.text = "خطا در دریافت اطلاعات: ${error.message}"
+                        auth.signOut()
+                        showLoginScreen("خطا در دریافت اطلاعات: ${error.message}")
                     }
             }
             .addOnFailureListener { error ->
-                statusText.text =
-                    "ورود انجام نشد. ایمیل و رمز را بررسی کنید.\\n${error.message}"
+                statusText.text = "ورود انجام نشد: ${error.message}"
             }
+    }
+
+    private fun showEmployeeDashboard(name: String) {
+        root = makeRoot()
+        addTitle(root, "پنل کارمند از نو خودرو", 22f)
+        root.addView(TextView(this).apply {
+            text = "خوش آمدید، $name"
+            textSize = 20f
+            gravity = Gravity.CENTER
+            setPadding(0, 8, 0, 20)
+        })
+
+        statusText = TextView(this).apply {
+            text = "برای ثبت خودکار ورود و خروج، محدوده محل کار را فعال کنید."
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setPadding(0, 10, 0, 15)
+        }
+        root.addView(statusText)
+
+        root.addView(Button(this).apply {
+            text = "فعال‌سازی محدوده محل کار (۱۰۰ متر)"
+            setOnClickListener { checkPermissionsAndActivate() }
+        })
+
+        historyText = TextView(this).apply {
+            textSize = 15f
+            setPadding(0, 24, 0, 20)
+        }
+        root.addView(historyText)
+        root.addView(Button(this).apply {
+            text = "خروج از حساب"
+            setOnClickListener { logout() }
+        })
+
+        setContentView(root)
+        refreshHistory()
+    }
+
+    private fun showManagerDashboard() {
+        root = makeRoot()
+        addTitle(root, "پنل مدیریت از نو خودرو", 23f)
+
+        val scroll = ScrollView(this)
+        val content = makeRoot()
+        content.setPadding(0, 0, 0, 0)
+
+        val intro = TextView(this).apply {
+            text = "گزارش حضور و غیاب همه کارکنان"
+            textSize = 16f
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, 18)
+        }
+        content.addView(intro)
+
+        val refreshButton = Button(this).apply {
+            text = "به‌روزرسانی گزارش‌ها"
+            setOnClickListener { loadManagerData() }
+        }
+        content.addView(refreshButton)
+
+        statusText = TextView(this).apply {
+            text = "برای دریافت فهرست و گزارش‌ها، دکمه به‌روزرسانی را بزنید."
+            textSize = 14f
+            setPadding(0, 14, 0, 14)
+        }
+        content.addView(statusText)
+
+        content.addView(TextView(this).apply {
+            text = "فهرست کارکنان"
+            textSize = 19f
+            setPadding(0, 18, 0, 8)
+        })
+        val employeesContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            tag = "employeesContainer"
+        }
+        content.addView(employeesContainer)
+
+        content.addView(TextView(this).apply {
+            text = "گزارش ورود و خروج"
+            textSize = 19f
+            setPadding(0, 22, 0, 8)
+        })
+        val reportsContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            tag = "reportsContainer"
+        }
+        content.addView(reportsContainer)
+
+        content.addView(Button(this).apply {
+            text = "خروج از حساب مدیر"
+            setOnClickListener { logout() }
+        })
+
+        scroll.addView(content)
+        root.addView(scroll)
+        setContentView(root)
+        loadManagerData()
+    }
+
+    private fun findManagerContainer(tagName: String): LinearLayout? {
+        val scroll = root.getChildAt(1) as? ScrollView ?: return null
+        val content = scroll.getChildAt(0) as? LinearLayout ?: return null
+        for (i in 0 until content.childCount) {
+            val child = content.getChildAt(i)
+            if (child is LinearLayout && child.tag == tagName) return child
+        }
+        return null
+    }
+
+    private fun loadManagerData() {
+        if (auth.currentUser?.uid != managerUid) {
+            showLoginScreen("دسترسی مدیر تأیید نشد. دوباره وارد شوید.")
+            return
+        }
+
+        statusText.text = "در حال دریافت فهرست کارکنان و گزارش‌ها..."
+        val employeesContainer = findManagerContainer("employeesContainer") ?: return
+        val reportsContainer = findManagerContainer("reportsContainer") ?: return
+        employeesContainer.removeAllViews()
+        reportsContainer.removeAllViews()
+
+        db.collection("employees").get()
+            .addOnSuccessListener { employeeSnapshot ->
+                val employees = employeeSnapshot.documents
+                if (employees.isEmpty()) {
+                    employeesContainer.addView(makeMessage("هنوز کارمندی ثبت نشده است."))
+                    statusText.text = "فهرست کارکنان دریافت شد."
+                    return@addOnSuccessListener
+                }
+
+                employees.forEach { employee ->
+                    val data = employee.data ?: emptyMap<String, Any>()
+                    val name = data["name"] as? String ?: "بدون نام"
+                    val email = data["email"] as? String ?: "ایمیل ثبت نشده"
+                    val active = data["active"] as? Boolean == true
+                    employeesContainer.addView(makeMessage(
+                        "$name\n$email\nوضعیت: ${if (active) "فعال" else "غیرفعال"}"
+                    ))
+                }
+
+                loadEmployeeEvents(employees, 0, mutableListOf())
+            }
+            .addOnFailureListener { error ->
+                statusText.text = "خطا در دریافت فهرست کارکنان: ${error.message}"
+            }
+    }
+
+    private fun loadEmployeeEvents(
+        employees: List<DocumentSnapshot>,
+        index: Int,
+        allEvents: MutableList<AttendanceItem>
+    ) {
+        if (index >= employees.size) {
+            renderManagerReports(allEvents)
+            return
+        }
+
+        val employee = employees[index]
+        val employeeName = employee.getString("name") ?: "بدون نام"
+
+        db.collection("attendance")
+            .document(employee.id)
+            .collection("events")
+            .get()
+            .addOnSuccessListener { eventSnapshot ->
+                eventSnapshot.documents.forEach { eventDoc ->
+                    val data = eventDoc.data ?: return@forEach
+                    val serverMillis = eventDoc.getTimestamp("timestamp")?.toDate()?.time
+                    val deviceMillis = eventDoc.getLong("deviceTimestamp")
+                    val sortTime = serverMillis ?: deviceMillis ?: 0L
+                    val displayTime = eventDoc.getString("deviceTime")
+                        ?: if (sortTime > 0L) {
+                            SimpleDateFormat("yyyy/MM/dd - HH:mm:ss", Locale.getDefault())
+                                .format(Date(sortTime))
+                        } else {
+                            "زمان نامشخص"
+                        }
+
+                    allEvents.add(
+                        AttendanceItem(
+                            employeeName = employeeName,
+                            eventType = eventDoc.getString("eventType") ?: "نامشخص",
+                            displayTime = displayTime,
+                            sortTime = sortTime
+                        )
+                    )
+                }
+                loadEmployeeEvents(employees, index + 1, allEvents)
+            }
+            .addOnFailureListener { error ->
+                allEvents.add(
+                    AttendanceItem(
+                        employeeName = employeeName,
+                        eventType = "خطا در دریافت سوابق: ${error.message}",
+                        displayTime = "",
+                        sortTime = 0L
+                    )
+                )
+                loadEmployeeEvents(employees, index + 1, allEvents)
+            }
+    }
+
+    private fun renderManagerReports(events: MutableList<AttendanceItem>) {
+        val reportsContainer = findManagerContainer("reportsContainer") ?: return
+        reportsContainer.removeAllViews()
+
+        if (events.isEmpty()) {
+            reportsContainer.addView(makeMessage("هنوز هیچ ورود یا خروجی در سرور ثبت نشده است."))
+            statusText.text = "فهرست کارکنان بررسی شد؛ هنوز رویدادی ثبت نشده است."
+            return
+        }
+
+        events.sortByDescending { it.sortTime }
+        events.forEach { event ->
+            val typeLabel = when (event.eventType) {
+                "ورود" -> "ورود"
+                "خروج" -> "خروج"
+                else -> event.eventType
+            }
+            reportsContainer.addView(makeMessage(
+                "${event.employeeName}\n$typeLabel\n${event.displayTime}"
+            ))
+        }
+        statusText.text = "گزارش دریافت شد: ${events.size} رویداد."
+    }
+
+    private fun makeMessage(message: String): TextView {
+        return TextView(this).apply {
+            text = message
+            textSize = 15f
+            setPadding(14, 12, 14, 12)
+            setBackgroundColor(0xFFF1F3F6.toInt())
+        }
+    }
+
+    private fun logout() {
+        auth.signOut()
+        attendancePrefs.edit().remove("userId").remove("employeeName").apply()
+        showLoginScreen("از حساب خارج شدید.")
     }
 
     private fun checkPermissionsAndActivate() {
@@ -211,7 +456,6 @@ class MainActivity : Activity() {
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-
         if (requestCode == this.requestCode &&
             grantResults.isNotEmpty() &&
             grantResults[0] == PackageManager.PERMISSION_GRANTED
@@ -263,11 +507,12 @@ class MainActivity : Activity() {
     }
 
     private fun refreshHistory() {
+        if (!::historyText.isInitialized) return
         val history = attendancePrefs.getString("events", "") ?: ""
         historyText.text = if (history.isBlank()) {
             "هنوز ورود یا خروجی ثبت نشده است."
         } else {
-            "سوابق ورود و خروج:\\n\\n$history"
+            "سوابق ورود و خروج:\n\n$history"
         }
     }
 }
