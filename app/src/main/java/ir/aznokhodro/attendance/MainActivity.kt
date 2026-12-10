@@ -132,7 +132,7 @@ class MainActivity : Activity() {
             setTextColor(blue)
             setPadding(0, dp(12), 0, dp(4))
         })
-        addTitle(root, "از نو خودرو\\nسامانه حضور و غیاب", 25f)
+        addTitle(root, "از نو خودرو\nسامانه حضور و غیاب", 25f)
 
         emailInput = EditText(this).apply {
             hint = "ایمیل کارمند یا مدیر"
