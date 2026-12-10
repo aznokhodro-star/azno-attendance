@@ -17,6 +17,7 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ImageView
+import android.widget.FrameLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -271,11 +272,51 @@ class MainActivity : Activity() {
         val content = makeRoot()
         content.setPadding(0, 0, 0, 0)
 
-        val intro = TextView(this).apply {
-            text = "گزارش حضور و غیاب همه کارکنان"
-            textSize = 16f
+        val welcome = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(0, 0, 0, 18)
+            setPadding(dp(18), dp(20), dp(18), dp(20))
+            background = rounded(navy)
+        }
+        welcome.addView(TextView(this).apply {
+            text = "سلام مدیر گرامی 👋"
+            textSize = 21f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+        })
+        welcome.addView(TextView(this).apply {
+            text = "به سامانه حضور و غیاب از نو خودرو خوش آمدید"
+            textSize = 13f
+            setTextColor(silver)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(8), 0, 0)
+        })
+        content.addView(welcome, LinearLayout.LayoutParams(-1, -2).apply {
+            bottomMargin = dp(16)
+        })
+
+        val stats = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        stats.addView(makeStatCard("کل کارکنان", "—", Color.rgb(31, 105, 190), "statTotal"),
+            LinearLayout.LayoutParams(0, dp(100), 1f).apply { marginEnd = dp(5) })
+        stats.addView(makeStatCard("فعال", "—", Color.rgb(20, 150, 105), "statActive"),
+            LinearLayout.LayoutParams(0, dp(100), 1f).apply { marginHorizontal = dp(5) })
+        stats.addView(makeStatCard("غیرفعال", "—", Color.rgb(190, 62, 72), "statInactive"),
+            LinearLayout.LayoutParams(0, dp(100), 1f).apply { marginStart = dp(5) })
+        content.addView(stats, LinearLayout.LayoutParams(-1, -2).apply {
+            bottomMargin = dp(18)
+        })
+
+        val intro = TextView(this).apply {
+            text = "کارکنان مجموعه"
+            textSize = 19f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(navy)
+            gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+            setPadding(dp(4), dp(8), dp(4), dp(8))
         }
         content.addView(intro)
 
@@ -305,9 +346,11 @@ class MainActivity : Activity() {
         content.addView(employeesContainer)
 
         content.addView(TextView(this).apply {
-            text = "گزارش ورود و خروج"
+            text = "آخرین رویدادهای ورود و خروج"
             textSize = 19f
-            setPadding(0, 22, 0, 8)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(navy)
+            setPadding(0, dp(22), 0, dp(10))
         })
         val reportsContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -354,17 +397,32 @@ class MainActivity : Activity() {
                 val employees = employeeSnapshot.documents.filter { it.id != managerUid }
                 if (employees.isEmpty()) {
                     employeesContainer.addView(makeMessage("هنوز کارمندی ثبت نشده است."))
+                    updateStat("statTotal", "۰")
+                    updateStat("statActive", "۰")
+                    updateStat("statInactive", "۰")
                     statusText.text = "فهرست کارکنان دریافت شد."
                     return@addOnSuccessListener
                 }
+                val activeCount = employees.count { it.getBoolean("active") == true }
+                updateStat("statTotal", employees.size.toString())
+                updateStat("statActive", activeCount.toString())
+                updateStat("statInactive", (employees.size - activeCount).toString())
 
                 employees.forEach { employee ->
                     val data = employee.data ?: emptyMap<String, Any>()
                     val name = data["name"] as? String ?: "بدون نام"
                     val email = data["email"] as? String ?: "ایمیل ثبت نشده"
                     val active = data["active"] as? Boolean == true
-                    employeesContainer.addView(makeMessage(
-                        "$name\n$email\nوضعیت: ${if (active) "فعال" else "غیرفعال"}"
+                    val genderValue = (data["gender"] ?: data["sex"] ?: "").toString()
+                    val isFemale = (data["isFemale"] as? Boolean)
+                        ?: name.startsWith("خانم") || genderValue.contains("زن") ||
+                           genderValue.contains("female", ignoreCase = true)
+                    employeesContainer.addView(makePersonCard(
+                        name,
+                        email,
+                        if (active) "فعال" else "غیرفعال",
+                        if (isFemale) R.drawable.avatar_female else R.drawable.avatar_male,
+                        active
                     ))
                 }
 
@@ -447,11 +505,108 @@ class MainActivity : Activity() {
                 "خروج" -> "خروج"
                 else -> event.eventType
             }
-            reportsContainer.addView(makeMessage(
-                "${event.employeeName}\n$typeLabel\n${event.displayTime}"
+            val isFemale = event.employeeName.startsWith("خانم")
+            reportsContainer.addView(makePersonCard(
+                event.employeeName,
+                event.displayTime,
+                typeLabel,
+                if (isFemale) R.drawable.avatar_female else R.drawable.avatar_male,
+                typeLabel == "ورود"
             ))
         }
         statusText.text = "گزارش دریافت شد: ${events.size} رویداد."
+    }
+
+    private fun makeStatCard(label: String, value: String, color: Int, tagName: String): LinearLayout {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            tag = tagName
+            setPadding(dp(6), dp(10), dp(6), dp(10))
+            background = rounded(color)
+            addView(TextView(this@MainActivity).apply {
+                text = label
+                textSize = 12f
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER
+            })
+            addView(TextView(this@MainActivity).apply {
+                text = value
+                textSize = 25f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER
+                tag = "${tagName}Value"
+            })
+        }
+    }
+
+    private fun updateStat(tagName: String, value: String) {
+        val stats = findViewById<LinearLayout>(android.R.id.content)
+        fun search(view: android.view.View): TextView? {
+            if (view is TextView && view.tag == "${tagName}Value") return view
+            if (view is LinearLayout) {
+                for (i in 0 until view.childCount) search(view.getChildAt(i))?.let { return it }
+            }
+            if (view is ScrollView) return search(view.getChildAt(0))
+            return null
+        }
+        search(stats)?.text = value
+    }
+
+    private fun makePersonCard(
+        name: String,
+        subtitle: String,
+        status: String,
+        avatarRes: Int,
+        positive: Boolean
+    ): LinearLayout {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = rounded(Color.WHITE, silver)
+            layoutDirection = android.view.View.LAYOUT_DIRECTION_LTR
+        }
+        val avatar = ImageView(this).apply {
+            setImageResource(avatarRes)
+            scaleType = ImageView.ScaleType.CENTER_CROP
+        }
+        card.addView(avatar, LinearLayout.LayoutParams(dp(54), dp(54)).apply {
+            marginEnd = dp(12)
+        })
+        val details = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = android.view.View.LAYOUT_DIRECTION_RTL
+        }
+        details.addView(TextView(this).apply {
+            text = name
+            textSize = 15f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(navy)
+            gravity = Gravity.RIGHT
+        })
+        details.addView(TextView(this).apply {
+            text = subtitle
+            textSize = 12f
+            setTextColor(Color.rgb(112, 126, 145))
+            gravity = Gravity.RIGHT
+            setPadding(0, dp(4), 0, dp(4))
+        })
+        details.addView(TextView(this).apply {
+            text = status
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(if (positive) Color.rgb(17, 139, 96) else Color.rgb(190, 62, 72))
+            gravity = Gravity.RIGHT
+        })
+        card.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
+        return card.apply {
+            val params = LinearLayout.LayoutParams(-1, -2)
+            params.bottomMargin = dp(10)
+            layoutParams = params
+        }
     }
 
     private fun makeMessage(message: String): TextView {
