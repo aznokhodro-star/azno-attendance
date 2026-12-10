@@ -11,6 +11,10 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.icu.util.PersianCalendar
+import java.util.TimeZone
 import android.provider.Settings
 import android.view.Gravity
 import android.view.ViewGroup
@@ -53,6 +57,8 @@ class MainActivity : Activity() {
     private lateinit var historyText: TextView
     private lateinit var emailInput: EditText
     private lateinit var passwordInput: EditText
+    private val clockHandler = Handler(Looper.getMainLooper())
+    private var clockRunnable: Runnable? = null
 
     private val auth by lazy { FirebaseAuth.getInstance() }
     private val db by lazy { FirebaseFirestore.getInstance() }
@@ -266,7 +272,11 @@ class MainActivity : Activity() {
     }
 
     private fun showManagerDashboard() {
+        stopManagerClock()
         root = makeRoot()
+        root.addView(makePersianDateTimeHeader(), LinearLayout.LayoutParams(-1, -2).apply {
+            bottomMargin = dp(14)
+        })
         addTitle(root, "پنل مدیریت از نو خودرو", 23f)
 
         val scroll = ScrollView(this)
@@ -369,6 +379,91 @@ class MainActivity : Activity() {
         root.addView(scroll)
         setContentView(root)
         loadManagerData()
+    }
+
+    private fun persianDigits(value: String): String {
+        val english = "0123456789"
+        val persian = "۰۱۲۳۴۵۶۷۸۹"
+        return value.map { ch ->
+            val index = english.indexOf(ch)
+            if (index >= 0) persian[index] else ch
+        }.joinToString("")
+    }
+
+    private fun makePersianDateTimeHeader(): LinearLayout {
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(18), dp(18), dp(18), dp(18))
+            background = rounded(navy)
+            layoutDirection = android.view.View.LAYOUT_DIRECTION_RTL
+        }
+
+        val weekday = TextView(this).apply {
+            textSize = 15f
+            setTextColor(silver)
+            gravity = Gravity.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val date = TextView(this).apply {
+            textSize = 17f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, dp(5), 0, dp(8))
+        }
+        val time = TextView(this).apply {
+            textSize = 34f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            letterSpacing = 0.04f
+        }
+
+        header.addView(weekday, LinearLayout.LayoutParams(-1, -2))
+        header.addView(date, LinearLayout.LayoutParams(-1, -2))
+        header.addView(time, LinearLayout.LayoutParams(-1, -2))
+
+        val weekdayNames = arrayOf(
+            "یکشنبه", "دوشنبه", "سه‌شنبه", "چهارشنبه",
+            "پنجشنبه", "جمعه", "شنبه"
+        )
+        val monthNames = arrayOf(
+            "فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور",
+            "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند"
+        )
+        val zone = TimeZone.getTimeZone("Asia/Tehran")
+
+        fun updateClock() {
+            val now = System.currentTimeMillis()
+            val calendar = PersianCalendar(zone).apply { timeInMillis = now }
+            val dayName = weekdayNames[(calendar.get(PersianCalendar.DAY_OF_WEEK) - 1).coerceIn(0, 6)]
+            val dateText = "${calendar.get(PersianCalendar.DAY_OF_MONTH)} ${monthNames[calendar.get(PersianCalendar.MONTH)]} ${calendar.get(PersianCalendar.YEAR)}"
+            val timeText = java.text.SimpleDateFormat("HH:mm:ss", Locale.US).apply {
+                timeZone = zone
+            }.format(Date(now))
+            weekday.text = dayName
+            date.text = persianDigits(dateText)
+            time.text = persianDigits(timeText)
+        }
+
+        updateClock()
+        val tick = object : Runnable {
+            override fun run() {
+                if (!isFinishing && header.isAttachedToWindow) {
+                    updateClock()
+                    clockHandler.postDelayed(this, 1000L)
+                }
+            }
+        }
+        clockRunnable = tick
+        clockHandler.postDelayed(tick, 1000L)
+        return header
+    }
+
+    private fun stopManagerClock() {
+        clockRunnable?.let { clockHandler.removeCallbacks(it) }
+        clockRunnable = null
     }
 
     private fun findManagerContainer(tagName: String): LinearLayout? {
@@ -626,6 +721,7 @@ class MainActivity : Activity() {
     }
 
     private fun logout() {
+        stopManagerClock()
         auth.signOut()
         attendancePrefs.edit().remove("userId").remove("employeeName").apply()
         showLoginScreen("از حساب خارج شدید.")
