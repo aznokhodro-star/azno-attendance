@@ -380,6 +380,10 @@ class MainActivity : Activity() {
             setOnClickListener { showEmployeeLeaveDialog() }
         }, LinearLayout.LayoutParams(-1, dp(52)).apply { bottomMargin = dp(8) })
         content.addView(Button(this).apply {
+            text = "📋 وضعیت درخواست‌های مرخصی"; styleButton(this, false)
+            setOnClickListener { showEmployeeLeaveStatus() }
+        }, LinearLayout.LayoutParams(-1, dp(52)).apply { bottomMargin = dp(8) })
+        content.addView(Button(this).apply {
             text = "✓ وظایف من"; styleButton(this, false)
             setOnClickListener { showEmployeeTasksDialog() }
         }, LinearLayout.LayoutParams(-1, dp(52)).apply { bottomMargin = dp(8) })
@@ -1030,6 +1034,49 @@ class MainActivity : Activity() {
             }
         }
         dialog.show()
+    }
+
+    private fun showEmployeeLeaveStatus() {
+        val uid = auth.currentUser?.uid ?: return
+        Toast.makeText(this, "در حال دریافت وضعیت درخواست‌ها...", Toast.LENGTH_SHORT).show()
+        db.collection("leaveRequests")
+            .whereEqualTo("employeeId", uid)
+            .get()
+            .addOnSuccessListener { snapshot ->
+                val requests = snapshot.documents.sortedByDescending {
+                    it.getTimestamp("createdAt")?.toDate()?.time ?: 0L
+                }
+                if (requests.isEmpty()) {
+                    AlertDialog.Builder(this)
+                        .setTitle("وضعیت درخواست‌های مرخصی")
+                        .setMessage("هنوز درخواست مرخصی ثبت نکرده‌اید.")
+                        .setPositiveButton("باشه", null)
+                        .show()
+                    return@addOnSuccessListener
+                }
+
+                val lines = requests.mapIndexed { index, doc ->
+                    val status = doc.getString("status") ?: "در انتظار بررسی"
+                    val statusText = when (status) {
+                        "تأیید شد" -> "✅ تأیید شد"
+                        "رد شد" -> "❌ رد شد"
+                        else -> "⏳ در انتظار بررسی"
+                    }
+                    (index + 1).toString() + ". از " +
+                        (doc.getString("startDate") ?: "—") + " تا " +
+                        (doc.getString("endDate") ?: "—") +
+                        "\\nعلت: " + (doc.getString("reason") ?: "—") +
+                        "\\nنتیجه مدیر: " + statusText
+                }
+                AlertDialog.Builder(this)
+                    .setTitle("وضعیت درخواست‌های مرخصی")
+                    .setMessage(lines.joinToString("\\n\\n"))
+                    .setPositiveButton("بستن", null)
+                    .show()
+            }
+            .addOnFailureListener { error ->
+                Toast.makeText(this, "دریافت وضعیت مرخصی ناموفق بود: " + error.message, Toast.LENGTH_LONG).show()
+            }
     }
 
     private fun showEmployeeTasksDialog() {
