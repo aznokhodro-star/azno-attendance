@@ -10,6 +10,8 @@
 
     <application
         android:allowBackup="false"
+        android:icon="@drawable/azno_logo"
+        android:roundIcon="@drawable/azno_logo"
         android:label="حضور و غیاب از نو خودرو"
         android:theme="@style/AppTheme">
 
