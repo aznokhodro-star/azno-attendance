@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
+import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -303,7 +304,7 @@ class MainActivity : Activity() {
         stats.addView(makeStatCard("کل کارکنان", "—", Color.rgb(31, 105, 190), "statTotal"),
             LinearLayout.LayoutParams(0, dp(100), 1f).apply { marginEnd = dp(5) })
         stats.addView(makeStatCard("فعال", "—", Color.rgb(20, 150, 105), "statActive"),
-            LinearLayout.LayoutParams(0, dp(100), 1f).apply { marginHorizontal = dp(5) })
+            LinearLayout.LayoutParams(0, dp(100), 1f).apply { marginStart = dp(5); marginEnd = dp(5) })
         stats.addView(makeStatCard("غیرفعال", "—", Color.rgb(190, 62, 72), "statInactive"),
             LinearLayout.LayoutParams(0, dp(100), 1f).apply { marginStart = dp(5) })
         content.addView(stats, LinearLayout.LayoutParams(-1, -2).apply {
@@ -545,10 +546,11 @@ class MainActivity : Activity() {
         val stats = findViewById<LinearLayout>(android.R.id.content)
         fun search(view: android.view.View): TextView? {
             if (view is TextView && view.tag == "${tagName}Value") return view
-            if (view is LinearLayout) {
-                for (i in 0 until view.childCount) search(view.getChildAt(i))?.let { return it }
+            if (view is ViewGroup) {
+                for (i in 0 until view.childCount) {
+                    search(view.getChildAt(i))?.let { return it }
+                }
             }
-            if (view is ScrollView) return search(view.getChildAt(0))
             return null
         }
         search(stats)?.text = value
