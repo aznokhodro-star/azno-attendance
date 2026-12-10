@@ -57,6 +57,8 @@ class MainActivity : Activity() {
     private lateinit var root: LinearLayout
     private lateinit var statusText: TextView
     private lateinit var historyText: TextView
+    private lateinit var todayEntryText: TextView
+    private lateinit var todayExitText: TextView
     private lateinit var emailInput: EditText
     private lateinit var passwordInput: EditText
     private val clockHandler = Handler(Looper.getMainLooper())
@@ -235,42 +237,186 @@ class MainActivity : Activity() {
     }
 
     private fun showEmployeeDashboard(name: String) {
+        stopManagerClock()
         root = makeRoot()
-        addTitle(root, "پنل کارمند از نو خودرو", 22f)
-        root.addView(TextView(this).apply {
-            text = "خوش آمدید، $name"
-            textSize = 20f
-            gravity = Gravity.CENTER
-            setPadding(0, 8, 0, 20)
+        root.setPadding(dp(14), dp(14), dp(14), dp(14))
+        root.layoutDirection = android.view.View.LAYOUT_DIRECTION_RTL
+        val scroll = ScrollView(this)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = android.view.View.LAYOUT_DIRECTION_RTL
+            setPadding(0, 0, 0, dp(12))
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = rounded(navy)
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+        }
+        val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        brand.addView(TextView(this).apply {
+            text = "از نو خودرو"; textSize = 21f; typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE); gravity = Gravity.RIGHT
         })
+        brand.addView(TextView(this).apply {
+            text = "سامانه حضور و غیاب"; textSize = 12f
+            setTextColor(silver); gravity = Gravity.RIGHT
+            setPadding(0, dp(4), 0, 0)
+        })
+        header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
+        val avatar = ImageView(this).apply {
+            setImageResource(if (name.startsWith("خانم")) R.drawable.avatar_female else R.drawable.avatar_male)
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            background = rounded(Color.WHITE); clipToOutline = true
+        }
+        header.addView(avatar, LinearLayout.LayoutParams(dp(58), dp(58)))
+        content.addView(header, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
+        content.addView(TextView(this).apply {
+            text = "سلام، $name 👋"; textSize = 21f; typeface = Typeface.DEFAULT_BOLD
+            setTextColor(navy); gravity = Gravity.RIGHT
+            setPadding(dp(3), dp(4), dp(3), dp(4))
+        })
+        val dateCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; background = rounded(Color.WHITE, silver)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+        }
+        val employeeDate = TextView(this).apply {
+            textSize = 13f; setTextColor(ink); gravity = Gravity.RIGHT
+        }
+        val employeeClock = TextView(this).apply {
+            textSize = 28f; typeface = Typeface.DEFAULT_BOLD
+            setTextColor(navy); gravity = Gravity.RIGHT; setPadding(0, dp(5), 0, 0)
+        }
+        dateCard.addView(employeeDate); dateCard.addView(employeeClock)
+        content.addView(dateCard, LinearLayout.LayoutParams(-1, -2).apply {
+            topMargin = dp(8); bottomMargin = dp(12)
+        })
+        fun updateEmployeeClock() {
+            val now = Date()
+            val zone = TimeZone.getTimeZone("Asia/Tehran")
+            val locale = Locale("fa", "IR")
+            employeeDate.text = SimpleDateFormat("EEEE، d MMMM yyyy", locale).apply { timeZone = zone }.format(now)
+            employeeClock.text = persianDigits(SimpleDateFormat("HH:mm:ss", Locale.US).apply { timeZone = zone }.format(now))
+        }
+        updateEmployeeClock()
+        val tick = object : Runnable {
+            override fun run() {
+                if (!isFinishing && employeeClock.isAttachedToWindow) {
+                    updateEmployeeClock()
+                    clockHandler.postDelayed(this, 1000L)
+                }
+            }
+        }
+        clockRunnable = tick
+        clockHandler.postDelayed(tick, 1000L)
 
+        val gpsCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; background = rounded(Color.rgb(27, 52, 84))
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+        }
+        gpsCard.addView(TextView(this).apply {
+            text = "وضعیت موقعیت مکانی"; textSize = 12f; setTextColor(silver); gravity = Gravity.RIGHT
+        })
         statusText = TextView(this).apply {
-            text = "برای ثبت خودکار ورود و خروج، محدوده محل کار را فعال کنید."
-            textSize = 15f
-            gravity = Gravity.CENTER
-            setPadding(0, 10, 0, 15)
+            text = "در حال بررسی موقعیت مکانی..."; textSize = 15f
+            typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE)
+            gravity = Gravity.RIGHT; setPadding(0, dp(8), 0, 0)
         }
-        root.addView(statusText)
-
-        root.addView(Button(this).apply {
-            text = "فعال‌سازی محدوده محل کار (۱۰۰ متر)"
-            styleButton(this)
+        gpsCard.addView(statusText)
+        content.addView(gpsCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+        content.addView(Button(this).apply {
+            text = "فعال‌سازی محدوده محل کار"; styleButton(this)
             setOnClickListener { checkPermissionsAndActivate() }
-        })
+        }, LinearLayout.LayoutParams(-1, dp(54)).apply { bottomMargin = dp(12) })
 
-        historyText = TextView(this).apply {
-            textSize = 15f
-            setPadding(0, 24, 0, 20)
+        val todayCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; background = rounded(Color.WHITE, silver)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
         }
-        root.addView(historyText)
-        root.addView(Button(this).apply {
-            text = "خروج از حساب"
-            styleButton(this, false)
-            setOnClickListener { logout() }
+        todayCard.addView(TextView(this).apply {
+            text = "وضعیت حضور امروز"; textSize = 17f; typeface = Typeface.DEFAULT_BOLD
+            setTextColor(navy); gravity = Gravity.RIGHT
         })
+        val timesRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun makeTimeBox(label: String): Pair<LinearLayout, TextView> {
+            val box = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; background = rounded(Color.rgb(242, 246, 251))
+                setPadding(dp(10), dp(10), dp(10), dp(10))
+            }
+            box.addView(TextView(this).apply {
+                text = label; textSize = 12f; setTextColor(ink); gravity = Gravity.RIGHT
+            })
+            val value = TextView(this).apply {
+                text = "--:--"; textSize = 20f; typeface = Typeface.DEFAULT_BOLD
+                setTextColor(navy); gravity = Gravity.RIGHT; setPadding(0, dp(5), 0, 0)
+            }
+            box.addView(value)
+            return Pair(box, value)
+        }
+        val entry = makeTimeBox("ساعت ورود")
+        val exit = makeTimeBox("ساعت خروج")
+        todayEntryText = entry.second; todayExitText = exit.second
+        timesRow.addView(entry.first, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(4) })
+        timesRow.addView(exit.first, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(4) })
+        todayCard.addView(timesRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+        content.addView(todayCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
 
+        val historyCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; background = rounded(Color.WHITE, silver)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+        }
+        historyCard.addView(TextView(this).apply {
+            text = "سوابق حضور و غیاب"; textSize = 17f; typeface = Typeface.DEFAULT_BOLD
+            setTextColor(navy); gravity = Gravity.RIGHT
+        })
+        historyText = TextView(this).apply {
+            text = "در حال دریافت سوابق..."; textSize = 13f; setTextColor(ink)
+            gravity = Gravity.RIGHT; setPadding(0, dp(10), 0, 0)
+        }
+        historyCard.addView(historyText)
+        content.addView(historyCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+        content.addView(Button(this).apply {
+            text = "به‌روزرسانی وضعیت و سوابق"; styleButton(this)
+            setOnClickListener { updateEmployeeLocationStatus(); refreshHistory() }
+        }, LinearLayout.LayoutParams(-1, dp(52)).apply { bottomMargin = dp(8) })
+        content.addView(Button(this).apply {
+            text = "خروج از حساب"; styleButton(this, false); setOnClickListener { logout() }
+        }, LinearLayout.LayoutParams(-1, dp(52)))
+        scroll.addView(content)
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
+        updateEmployeeLocationStatus()
         refreshHistory()
+    }
+
+    private fun updateEmployeeLocationStatus() {
+        if (!::statusText.isInitialized) return
+        val granted = ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (!granted) {
+            statusText.text = "مجوز مکان‌یابی فعال نیست؛ برای فعال‌سازی محدوده، دکمه زیر را بزنید."
+            return
+        }
+        try {
+            LocationServices.getFusedLocationProviderClient(this).lastLocation
+                .addOnSuccessListener { location ->
+                    if (!::statusText.isInitialized) return@addOnSuccessListener
+                    if (location == null) {
+                        statusText.text = "موقعیت فعلی در دسترس نیست؛ GPS گوشی را روشن و دوباره بررسی کنید."
+                        return@addOnSuccessListener
+                    }
+                    val distance = FloatArray(1)
+                    android.location.Location.distanceBetween(latitude, longitude, location.latitude, location.longitude, distance)
+                    val meters = distance[0].toInt()
+                    val inside = meters <= radius.toInt()
+                    val state = if (inside) "داخل محدوده محل کار هستید" else "خارج از محدوده محل کار هستید"
+                    statusText.text = "$state\nفاصله تا محل کار: ${persianDigits(meters.toString())} متر"
+                }
+                .addOnFailureListener { error ->
+                    if (::statusText.isInitialized) statusText.text = "دریافت موقعیت ناموفق بود: ${error.message}"
+                }
+        } catch (e: SecurityException) {
+            statusText.text = "دسترسی مکان‌یابی کافی نیست."
+        }
     }
 
     private fun showManagerDashboard() {
@@ -1021,11 +1167,44 @@ class MainActivity : Activity() {
 
     private fun refreshHistory() {
         if (!::historyText.isInitialized) return
-        val history = attendancePrefs.getString("events", "") ?: ""
-        historyText.text = if (history.isBlank()) {
-            "هنوز ورود یا خروجی ثبت نشده است."
-        } else {
-            "سوابق ورود و خروج:\n\n$history"
+        val userId = attendancePrefs.getString("userId", null)
+        if (userId.isNullOrBlank()) {
+            historyText.text = "برای مشاهده سوابق وارد حساب کاربری شوید."
+            return
         }
+        historyText.text = "در حال دریافت سوابق..."
+        db.collection("attendance").document(userId).collection("events")
+            .orderBy("deviceTimestamp", com.google.firebase.firestore.Query.Direction.DESCENDING)
+            .limit(40)
+            .get()
+            .addOnSuccessListener { snapshot ->
+                if (!::historyText.isInitialized) return@addOnSuccessListener
+                val zone = TimeZone.getTimeZone("Asia/Tehran")
+                val today = SimpleDateFormat("yyyyMMdd", Locale.US).apply { timeZone = zone }.format(Date())
+                var firstEntry = ""
+                var lastExit = ""
+                val lines = mutableListOf<String>()
+                snapshot.documents.forEach { doc ->
+                    val type = doc.getString("eventType") ?: "رویداد"
+                    val millis = doc.getLong("deviceTimestamp") ?: doc.getTimestamp("timestamp")?.toDate()?.time ?: 0L
+                    val date = if (millis > 0L) Date(millis) else null
+                    val dayKey = if (date != null) SimpleDateFormat("yyyyMMdd", Locale.US).apply { timeZone = zone }.format(date) else ""
+                    val display = if (date != null) SimpleDateFormat("yyyy/MM/dd - HH:mm", Locale("fa", "IR")).apply { timeZone = zone }.format(date) else (doc.getString("deviceTime") ?: "زمان نامشخص")
+                    val clock = if (date != null) SimpleDateFormat("HH:mm", Locale("fa", "IR")).apply { timeZone = zone }.format(date) else "--:--"
+                    if (dayKey == today) {
+                        if (type == "ورود" && firstEntry.isBlank()) firstEntry = clock
+                        if (type == "خروج" && lastExit.isBlank()) lastExit = clock
+                    }
+                    if (lines.size < 12) lines.add("• $type  |  $display")
+                }
+                todayEntryText.text = if (firstEntry.isBlank()) "--:--" else firstEntry
+                todayExitText.text = if (lastExit.isBlank()) "--:--" else lastExit
+                historyText.text = if (lines.isEmpty()) "هنوز ورود یا خروجی در سوابق ابری ثبت نشده است." else lines.joinToString("\n")
+            }
+            .addOnFailureListener {
+                if (!::historyText.isInitialized) return@addOnFailureListener
+                val local = attendancePrefs.getString("events", "") ?: ""
+                historyText.text = if (local.isBlank()) "دریافت سوابق ابری ممکن نشد. اتصال اینترنت را بررسی کنید." else "سوابق ذخیره‌شده روی این گوشی:\n$local"
+            }
     }
 }
