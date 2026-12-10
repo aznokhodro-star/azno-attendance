@@ -543,7 +543,7 @@ class MainActivity : Activity() {
     }
 
     private fun updateStat(tagName: String, value: String) {
-        val stats = findViewById<LinearLayout>(android.R.id.content)
+        val stats = findViewById<android.view.View>(android.R.id.content)
         fun search(view: android.view.View): TextView? {
             if (view is TextView && view.tag == "${tagName}Value") return view
             if (view is ViewGroup) {
