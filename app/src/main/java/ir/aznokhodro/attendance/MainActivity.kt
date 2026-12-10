@@ -376,6 +376,14 @@ class MainActivity : Activity() {
         historyCard.addView(historyText)
         content.addView(historyCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
         content.addView(Button(this).apply {
+            text = "🗓 درخواست مرخصی"; styleButton(this)
+            setOnClickListener { showEmployeeLeaveDialog() }
+        }, LinearLayout.LayoutParams(-1, dp(52)).apply { bottomMargin = dp(8) })
+        content.addView(Button(this).apply {
+            text = "✓ وظایف من"; styleButton(this, false)
+            setOnClickListener { showEmployeeTasksDialog() }
+        }, LinearLayout.LayoutParams(-1, dp(52)).apply { bottomMargin = dp(8) })
+        content.addView(Button(this).apply {
             text = "به‌روزرسانی وضعیت و سوابق"; styleButton(this)
             setOnClickListener { updateEmployeeLocationStatus(); refreshHistory() }
         }, LinearLayout.LayoutParams(-1, dp(52)).apply { bottomMargin = dp(8) })
@@ -511,6 +519,15 @@ class MainActivity : Activity() {
             showManagerSettings()
         }, LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginStart = dp(5) })
         content.addView(actions2)
+        val actions3 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(2), 0, dp(10))
+        }
+        actions3.addView(managerActionButton("▦ گزارش کارکرد ماهانه") {
+            findManagerContainer("monthlyContainer")?.let { scroll.smoothScrollTo(0, it.top) }
+            loadManagerData()
+        }, LinearLayout.LayoutParams(-1, dp(52)))
+        content.addView(actions3)
 
         content.addView(sectionHeading("فهرست کارکنان"))
         val employeesContainer = LinearLayout(this).apply {
@@ -525,6 +542,31 @@ class MainActivity : Activity() {
             tag = "reportsContainer"
         }
         content.addView(reportsContainer)
+
+        content.addView(sectionHeading("گزارش کارکرد ماهانه"))
+        val monthlyContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            tag = "monthlyContainer"
+        }
+        content.addView(monthlyContainer)
+
+        content.addView(sectionHeading("درخواست‌های مرخصی"))
+        val leaveContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            tag = "leaveContainer"
+        }
+        content.addView(leaveContainer)
+
+        content.addView(sectionHeading("وظایف کارکنان"))
+        content.addView(Button(this).apply {
+            text = "＋ تعیین وظیفه جدید"; styleButton(this)
+            setOnClickListener { showAssignTaskDialog() }
+        }, LinearLayout.LayoutParams(-1, dp(50)).apply { bottomMargin = dp(8) })
+        val tasksContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            tag = "tasksContainer"
+        }
+        content.addView(tasksContainer)
 
         statusText = TextView(this).apply {
             text = "در حال دریافت اطلاعات..."
@@ -865,9 +907,326 @@ class MainActivity : Activity() {
                 }
 
                 loadEmployeeEvents(employees, 0, mutableListOf())
+                loadManagerLeaveRequests()
+                loadManagerTasks()
             }
             .addOnFailureListener { error ->
                 statusText.text = "خطا در دریافت فهرست کارکنان: ${error.message}"
+            }
+    }
+
+    private fun renderMonthlyReport(events: List<AttendanceItem>) {
+        val container = findManagerContainer("monthlyContainer") ?: return
+        container.removeAllViews()
+        val zone = TimeZone.getTimeZone("Asia/Tehran")
+        val calendar = java.util.Calendar.getInstance(zone)
+        calendar.set(java.util.Calendar.DAY_OF_MONTH, 1)
+        calendar.set(java.util.Calendar.HOUR_OF_DAY, 0)
+        calendar.set(java.util.Calendar.MINUTE, 0)
+        calendar.set(java.util.Calendar.SECOND, 0)
+        calendar.set(java.util.Calendar.MILLISECOND, 0)
+        val monthStart = calendar.timeInMillis
+        calendar.add(java.util.Calendar.MONTH, 1)
+        val monthEnd = calendar.timeInMillis
+        val monthLabel = SimpleDateFormat("MMMM yyyy", Locale("fa", "IR")).apply {
+            timeZone = zone
+        }.format(Date(monthStart))
+        container.addView(makeMessage("خلاصه کارکرد " + monthLabel + " (بر اساس جفت‌سازی ورود و خروج ثبت‌شده)"))
+        val monthly = events.filter { it.sortTime >= monthStart && it.sortTime < monthEnd }
+            .groupBy { it.employeeName }
+        if (monthly.isEmpty()) {
+            container.addView(makeMessage("برای این ماه هنوز رویدادی ثبت نشده است."))
+            return
+        }
+        monthly.toSortedMap().forEach { (employeeName, items) ->
+            val byDay = items.sortedBy { it.sortTime }.groupBy {
+                SimpleDateFormat("yyyyMMdd", Locale.US).apply { timeZone = zone }.format(Date(it.sortTime))
+            }
+            var totalMillis = 0L
+            var days = 0
+            byDay.values.forEach { dayEvents ->
+                var entryTime: Long? = null
+                var dayMillis = 0L
+                dayEvents.forEach { event ->
+                    when (event.eventType) {
+                        "ورود" -> if (entryTime == null) entryTime = event.sortTime
+                        "خروج" -> {
+                            val start = entryTime
+                            if (start != null && event.sortTime > start) {
+                                dayMillis += event.sortTime - start
+                                entryTime = null
+                            }
+                        }
+                    }
+                }
+                if (dayMillis > 0L) {
+                    totalMillis += dayMillis
+                    days++
+                }
+            }
+            val hours = totalMillis / 3600000L
+            val minutes = (totalMillis % 3600000L) / 60000L
+            container.addView(makePersonCard(
+                employeeName,
+                "روزهای دارای کارکرد: " + persianDigits(days.toString()) +
+                    " | مجموع: " + persianDigits(hours.toString()) + " ساعت و " +
+                    persianDigits(minutes.toString()) + " دقیقه",
+                "گزارش ماه جاری",
+                if (employeeName.startsWith("خانم")) R.drawable.avatar_female else R.drawable.avatar_male,
+                true
+            ))
+        }
+    }
+
+    private fun showEmployeeLeaveDialog() {
+        val uid = auth.currentUser?.uid ?: return
+        val employeeName = attendancePrefs.getString("employeeName", "کارمند") ?: "کارمند"
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(8), dp(18), 0)
+        }
+        val start = EditText(this).apply { hint = "تاریخ شروع (مثلاً ۱۴۰۵/۰۹/۲۰)" }
+        val end = EditText(this).apply { hint = "تاریخ پایان" }
+        val reason = EditText(this).apply {
+            hint = "علت یا توضیحات درخواست"
+            minLines = 2
+            gravity = Gravity.TOP or Gravity.RIGHT
+        }
+        listOf(start, end, reason).forEach {
+            styleInput(it)
+            form.addView(it, LinearLayout.LayoutParams(-1, if (it === reason) dp(90) else dp(54)).apply {
+                bottomMargin = dp(9)
+            })
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("ثبت درخواست مرخصی")
+            .setView(form)
+            .setNegativeButton("انصراف", null)
+            .setPositiveButton("ارسال درخواست", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                if (start.text.isBlank() || end.text.isBlank() || reason.text.isBlank()) {
+                    Toast.makeText(this, "تاریخ شروع، پایان و علت را کامل کنید.", Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
+                val data = mapOf(
+                    "employeeId" to uid,
+                    "employeeName" to employeeName,
+                    "startDate" to start.text.toString().trim(),
+                    "endDate" to end.text.toString().trim(),
+                    "reason" to reason.text.toString().trim(),
+                    "status" to "در انتظار بررسی",
+                    "createdAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()
+                )
+                db.collection("leaveRequests").add(data)
+                    .addOnSuccessListener {
+                        Toast.makeText(this, "درخواست مرخصی برای مدیر ارسال شد.", Toast.LENGTH_LONG).show()
+                        dialog.dismiss()
+                    }
+                    .addOnFailureListener { e ->
+                        Toast.makeText(this, "ثبت درخواست ناموفق بود: " + e.message, Toast.LENGTH_LONG).show()
+                    }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun showEmployeeTasksDialog() {
+        val uid = auth.currentUser?.uid ?: return
+        db.collection("tasks").whereEqualTo("employeeId", uid).get()
+            .addOnSuccessListener { snapshot ->
+                val tasks = snapshot.documents.sortedByDescending {
+                    it.getTimestamp("createdAt")?.toDate()?.time ?: 0L
+                }
+                if (tasks.isEmpty()) {
+                    AlertDialog.Builder(this).setTitle("وظایف من")
+                        .setMessage("فعلاً وظیفه‌ای برای شما ثبت نشده است.")
+                        .setPositiveButton("باشه", null).show()
+                    return@addOnSuccessListener
+                }
+                val labels = tasks.map { doc ->
+                    (doc.getString("title") ?: "بدون عنوان") + "\nوضعیت: " +
+                        (doc.getString("status") ?: "جدید")
+                }.toTypedArray()
+                AlertDialog.Builder(this).setTitle("وظایف من")
+                    .setItems(labels) { _, which ->
+                        val task = tasks[which]
+                        val options = arrayOf("جدید", "در حال انجام", "انجام شد")
+                        AlertDialog.Builder(this).setTitle(task.getString("title") ?: "وظیفه")
+                            .setMessage(task.getString("description") ?: "")
+                            .setItems(options) { _, selected ->
+                                if (selected == 0) return@setItems
+                                task.reference.update(
+                                    mapOf(
+                                        "status" to options[selected],
+                                        "updatedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()
+                                    )
+                                ).addOnSuccessListener {
+                                    Toast.makeText(this, "وضعیت وظیفه به‌روزرسانی شد.", Toast.LENGTH_SHORT).show()
+                                }.addOnFailureListener { e ->
+                                    Toast.makeText(this, "خطا: " + e.message, Toast.LENGTH_LONG).show()
+                                }
+                            }.setNegativeButton("بستن", null).show()
+                    }.setPositiveButton("بستن", null).show()
+            }
+            .addOnFailureListener { e ->
+                Toast.makeText(this, "دریافت وظایف ناموفق بود: " + e.message, Toast.LENGTH_LONG).show()
+            }
+    }
+
+    private fun showAssignTaskDialog() {
+        db.collection("employees").whereEqualTo("active", true).get()
+            .addOnSuccessListener { snapshot ->
+                val people = snapshot.documents.filter { it.id != managerUid }
+                if (people.isEmpty()) {
+                    Toast.makeText(this, "کارمند فعالی برای انتخاب وجود ندارد.", Toast.LENGTH_LONG).show()
+                    return@addOnSuccessListener
+                }
+                val names = people.map { it.getString("name") ?: "بدون نام" }.toTypedArray()
+                val form = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(18), dp(8), dp(18), 0)
+                }
+                val title = EditText(this).apply { hint = "عنوان وظیفه" }
+                val description = EditText(this).apply {
+                    hint = "توضیحات وظیفه"
+                    minLines = 2
+                    gravity = Gravity.TOP or Gravity.RIGHT
+                }
+                styleInput(title); styleInput(description)
+                form.addView(title, LinearLayout.LayoutParams(-1, dp(54)).apply { bottomMargin = dp(8) })
+                form.addView(description, LinearLayout.LayoutParams(-1, dp(90)))
+                var selected = 0
+                val chooser = Button(this).apply {
+                    text = "انتخاب کارمند: " + names[0]
+                    styleButton(this, false)
+                    setOnClickListener {
+                        AlertDialog.Builder(this@MainActivity).setTitle("انتخاب کارمند")
+                            .setItems(names) { _, which ->
+                                selected = which
+                                text = "انتخاب کارمند: " + names[which]
+                            }.show()
+                    }
+                }
+                form.addView(chooser, 0, LinearLayout.LayoutParams(-1, dp(50)).apply { bottomMargin = dp(8) })
+                val dialog = AlertDialog.Builder(this)
+                    .setTitle("تعیین وظیفه جدید")
+                    .setView(form)
+                    .setNegativeButton("انصراف", null)
+                    .setPositiveButton("ثبت وظیفه", null)
+                    .create()
+                dialog.setOnShowListener {
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        if (title.text.isBlank()) {
+                            Toast.makeText(this, "عنوان وظیفه را وارد کنید.", Toast.LENGTH_SHORT).show()
+                            return@setOnClickListener
+                        }
+                        val employee = people[selected]
+                        db.collection("tasks").add(
+                            mapOf(
+                                "employeeId" to employee.id,
+                                "employeeName" to (employee.getString("name") ?: "کارمند"),
+                                "title" to title.text.toString().trim(),
+                                "description" to description.text.toString().trim(),
+                                "status" to "جدید",
+                                "createdBy" to managerUid,
+                                "createdAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()
+                            )
+                        ).addOnSuccessListener {
+                            dialog.dismiss()
+                            Toast.makeText(this, "وظیفه برای کارمند ثبت شد.", Toast.LENGTH_LONG).show()
+                            loadManagerTasks()
+                        }.addOnFailureListener { e ->
+                            Toast.makeText(this, "ثبت وظیفه ناموفق بود: " + e.message, Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+                dialog.show()
+            }.addOnFailureListener { e ->
+                Toast.makeText(this, "دریافت فهرست کارکنان ناموفق بود: " + e.message, Toast.LENGTH_LONG).show()
+            }
+    }
+
+    private fun loadManagerLeaveRequests() {
+        val container = findManagerContainer("leaveContainer") ?: return
+        container.removeAllViews()
+        db.collection("leaveRequests").get()
+            .addOnSuccessListener { snapshot ->
+                val docs = snapshot.documents.sortedByDescending {
+                    it.getTimestamp("createdAt")?.toDate()?.time ?: 0L
+                }
+                if (docs.isEmpty()) {
+                    container.addView(makeMessage("درخواستی برای مرخصی ثبت نشده است."))
+                    return@addOnSuccessListener
+                }
+                docs.forEach { doc ->
+                    val name = doc.getString("employeeName") ?: "کارمند"
+                    val status = doc.getString("status") ?: "در انتظار بررسی"
+                    val card = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        background = rounded(Color.WHITE, silver)
+                        setPadding(dp(12), dp(10), dp(12), dp(10))
+                    }
+                    card.addView(TextView(this).apply {
+                        text = name + "\nاز " + (doc.getString("startDate") ?: "") +
+                            " تا " + (doc.getString("endDate") ?: "") +
+                            "\nعلت: " + (doc.getString("reason") ?: "") + "\nوضعیت: " + status
+                        textSize = 14f; setTextColor(ink); gravity = Gravity.RIGHT
+                    })
+                    if (status == "در انتظار بررسی") {
+                        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                        listOf("تأیید" to "تأیید شد", "رد درخواست" to "رد شد").forEach { (label, value) ->
+                            buttons.addView(Button(this).apply {
+                                text = label; styleButton(this, value == "تأیید شد")
+                                setOnClickListener {
+                                    doc.reference.update(
+                                        mapOf(
+                                            "status" to value,
+                                            "reviewedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp(),
+                                            "reviewedBy" to managerUid
+                                        )
+                                    ).addOnSuccessListener { loadManagerLeaveRequests() }
+                                        .addOnFailureListener { e ->
+                                            Toast.makeText(this@MainActivity, "خطا: " + e.message, Toast.LENGTH_LONG).show()
+                                        }
+                                }
+                            }, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginEnd = dp(4) })
+                        }
+                        card.addView(buttons)
+                    }
+                    container.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+                }
+            }
+            .addOnFailureListener { e ->
+                container.addView(makeMessage("دریافت درخواست‌ها ناموفق بود: " + e.message))
+            }
+    }
+
+    private fun loadManagerTasks() {
+        val container = findManagerContainer("tasksContainer") ?: return
+        container.removeAllViews()
+        db.collection("tasks").get()
+            .addOnSuccessListener { snapshot ->
+                val docs = snapshot.documents.sortedByDescending {
+                    it.getTimestamp("createdAt")?.toDate()?.time ?: 0L
+                }
+                if (docs.isEmpty()) {
+                    container.addView(makeMessage("هنوز وظیفه‌ای تعیین نشده است."))
+                    return@addOnSuccessListener
+                }
+                docs.forEach { doc ->
+                    container.addView(makePersonCard(
+                        doc.getString("employeeName") ?: "کارمند",
+                        doc.getString("title") ?: "بدون عنوان",
+                        doc.getString("status") ?: "جدید",
+                        R.drawable.avatar_male,
+                        doc.getString("status") == "انجام شد"
+                    ))
+                }
+            }
+            .addOnFailureListener { e ->
+                container.addView(makeMessage("دریافت وظایف ناموفق بود: " + e.message))
             }
     }
 
@@ -929,6 +1288,7 @@ class MainActivity : Activity() {
     private fun renderManagerReports(events: MutableList<AttendanceItem>) {
         val reportsContainer = findManagerContainer("reportsContainer") ?: return
         reportsContainer.removeAllViews()
+        renderMonthlyReport(events)
 
         if (events.isEmpty()) {
             reportsContainer.addView(makeMessage("هنوز هیچ ورود یا خروجی در سرور ثبت نشده است."))
