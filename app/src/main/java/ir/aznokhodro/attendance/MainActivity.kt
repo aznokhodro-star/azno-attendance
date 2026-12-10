@@ -137,47 +137,108 @@ class MainActivity : Activity() {
 
     private fun showLoginScreen(message: String = "") {
         root = makeRoot()
-        root.setPadding(dp(24), dp(30), dp(24), dp(24))
+        root.layoutDirection = android.view.View.LAYOUT_DIRECTION_RTL
+        root.setPadding(dp(22), dp(22), dp(22), dp(18))
+        root.setBackgroundResource(R.drawable.login_background)
+
         root.addView(ImageView(this).apply {
             setImageResource(R.drawable.azno_logo)
             adjustViewBounds = true
-            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
-            setPadding(0, dp(8), 0, dp(8))
-        }, LinearLayout.LayoutParams(dp(112), dp(112)).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setPadding(0, dp(2), 0, dp(2))
+        }, LinearLayout.LayoutParams(dp(104), dp(104)).apply {
             gravity = Gravity.CENTER
         })
-        addTitle(root, "از نو خودرو\nسامانه حضور و غیاب", 25f)
+
+        root.addView(TextView(this).apply {
+            text = "از نو خودرو"
+            textSize = 27f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setShadowLayer(dp(5).toFloat(), 0f, dp(2).toFloat(), Color.BLACK)
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
+
+        root.addView(TextView(this).apply {
+            text = "سامانه حضور و غیاب"
+            textSize = 15f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(silver)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(3), 0, dp(3))
+        })
+
+        root.addView(ImageView(this).apply {
+            setImageResource(R.drawable.login_car)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            adjustViewBounds = true
+        }, LinearLayout.LayoutParams(-1, dp(142)).apply {
+            topMargin = dp(2); bottomMargin = dp(8)
+        })
+
+        val loginCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = android.view.View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(16), dp(17), dp(16), dp(17))
+            background = rounded(Color.argb(238, 239, 245, 255), Color.rgb(185, 205, 232))
+        }
 
         emailInput = EditText(this).apply {
             hint = "ایمیل کارمند یا مدیر"
+            textSize = 15f
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
                 android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
         }
         styleInput(emailInput)
-        root.addView(emailInput, LinearLayout.LayoutParams(-1, dp(58)).apply { bottomMargin = dp(12) })
+        loginCard.addView(emailInput, LinearLayout.LayoutParams(-1, dp(56)).apply {
+            bottomMargin = dp(11)
+        })
 
         passwordInput = EditText(this).apply {
             hint = "رمز عبور"
+            textSize = 15f
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
                 android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
         styleInput(passwordInput)
-        root.addView(passwordInput, LinearLayout.LayoutParams(-1, dp(58)).apply { bottomMargin = dp(18) })
+        loginCard.addView(passwordInput, LinearLayout.LayoutParams(-1, dp(56)).apply {
+            bottomMargin = dp(14)
+        })
 
-        root.addView(Button(this).apply {
+        loginCard.addView(Button(this).apply {
             text = "ورود به سامانه"
             styleButton(this)
             setOnClickListener { loginUser() }
-        }, LinearLayout.LayoutParams(-1, dp(56)))
+        }, LinearLayout.LayoutParams(-1, dp(54)))
 
         statusText = TextView(this).apply {
             text = message
-            textSize = 14f
+            textSize = 13f
             setTextColor(ink)
             gravity = Gravity.CENTER
-            setPadding(0, dp(24), 0, dp(12))
+            setPadding(0, dp(10), 0, 0)
         }
-        root.addView(statusText)
+        loginCard.addView(statusText)
+        root.addView(loginCard, LinearLayout.LayoutParams(-1, -2).apply {
+            topMargin = dp(3)
+        })
+
+        root.addView(TextView(this).apply {
+            text = "همراه تیم حرفه‌ای از نو خودرو"
+            textSize = 13f
+            setTextColor(silver)
+            gravity = Gravity.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, dp(12), 0, dp(2))
+        })
+
+        root.addView(TextView(this).apply {
+            text = "طراح اپلیکیشن : مرتضی سهرابی"
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(4), 0, 0)
+        })
         setContentView(root)
     }
 
