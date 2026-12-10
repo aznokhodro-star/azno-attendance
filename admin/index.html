@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
 <head>
@@ -6,15 +7,18 @@
 <title>سامانه حضور و غیاب از نو خودرو</title>
 <style>
 body{font-family:Tahoma;background:#f1f3f6;margin:0;padding:20px;color:#202b3c}
-main{max-width:750px;margin:auto}
+main{max-width:900px;margin:auto}
 .card{background:white;padding:20px;border-radius:14px;margin:15px 0;box-shadow:0 2px 9px #0001}
 h2{color:#172b4d}
 input,button{box-sizing:border-box;width:100%;padding:13px;margin:7px 0;border-radius:8px;border:1px solid #ccd2dc;font-size:15px}
 button{background:#172b4d;color:white;cursor:pointer;border:0}
 button:disabled{opacity:.5}
-.employee{padding:12px;border-bottom:1px solid #ddd}
+.employee,.event{padding:12px;border-bottom:1px solid #ddd}
 .small{color:#667085;font-size:13px;line-height:1.8}
 .hidden{display:none}
+.event{background:#f8fafc;margin:8px 0;border-radius:8px}
+.enter{color:#16803c;font-weight:bold}
+.exit{color:#c0392b;font-weight:bold}
 </style>
 </head>
 <body>
@@ -34,13 +38,13 @@ button:disabled{opacity:.5}
 
 <div class="card">
 <h3>پنل مدیریت از نو خودرو</h3>
-<p class="small">مدیریت کارکنان</p>
+<p class="small">مدیریت کارکنان و گزارش حضور و غیاب</p>
 </div>
 
 <div class="card">
 <h3>افزودن کارمند جدید</h3>
 <input id="employeeName" placeholder="نام و نام خانوادگی">
-<input id="employeeEmail" type="email" placeholder="جیمیل کارمند">
+<input id="newEmployeeEmail" type="email" placeholder="جیمیل کارمند">
 <input id="employeePassword" type="password" placeholder="رمز اولیه کارمند">
 <button id="addBtn">ثبت کارمند</button>
 <p id="addMessage" class="small"></p>
@@ -52,24 +56,27 @@ button:disabled{opacity:.5}
 </div>
 
 <div class="card">
+<h3>گزارش ورود و خروج کارکنان</h3>
+<p class="small">آخرین رویدادهای ثبت‌شده در سامانه</p>
+<button id="reportBtn">دریافت و به‌روزرسانی گزارش‌ها</button>
+<p id="reportMessage" class="small"></p>
+<div id="reportList">برای مشاهده گزارش، دکمه بالا را بزنید.</div>
+</div>
+
+<div class="card">
 <button id="logoutBtn">خروج از حساب مدیر</button>
 </div>
 
 </section>
 
 <section id="employeeDashboard" class="hidden">
-
 <div class="card">
 <h3>پنل کارمند از نو خودرو</h3>
 <h3 id="employeeWelcome">خوش آمدید</h3>
-<p id="employeeEmail" class="small"></p>
+<p id="employeeEmailDisplay" class="small"></p>
 <p>ورود شما به سامانه با موفقیت انجام شد.</p>
-<p class="small">
-این صفحه مخصوص حساب کاربری شماست.
-</p>
 <button id="employeeLogoutBtn">خروج از حساب</button>
 </div>
-
 </section>
 
 </main>
@@ -99,7 +106,6 @@ const secondaryApp = firebase.initializeApp(
 );
 
 const managerUID = "eA2D0pm0KYUgBrvNTF9hX3jCn1y2";
-
 const $ = id => document.getElementById(id);
 
 function showLogin() {
@@ -119,12 +125,9 @@ function showEmployee(data, user) {
   $("loginBox").classList.add("hidden");
   $("dashboard").classList.add("hidden");
   $("employeeDashboard").classList.remove("hidden");
-
   $("employeeWelcome").textContent =
     "خوش آمدید " + (data.name || "");
-
-  $("employeeEmail").textContent =
-    user.email || "";
+  $("employeeEmailDisplay").textContent = user.email || "";
 }
 
 auth.onAuthStateChanged(async user => {
@@ -194,7 +197,7 @@ $("loginBtn").onclick = async () => {
 
 $("addBtn").onclick = async () => {
   const name = $("employeeName").value.trim();
-  const email = $("employeeEmail").value.trim();
+  const email = $("newEmployeeEmail").value.trim();
   const password = $("employeePassword").value;
 
   if (!name || !email || password.length < 6) {
@@ -225,7 +228,7 @@ $("addBtn").onclick = async () => {
       "کارمند با موفقیت اضافه شد.";
 
     $("employeeName").value = "";
-    $("employeeEmail").value = "";
+    $("newEmployeeEmail").value = "";
     $("employeePassword").value = "";
 
     loadEmployees();
@@ -249,7 +252,6 @@ async function loadEmployees() {
 
   try {
     const snapshot = await db.collection("employees").get();
-
     $("employeeList").innerHTML = "";
 
     if (snapshot.empty) {
@@ -285,8 +287,91 @@ async function loadEmployees() {
   }
 }
 
-$("logoutBtn").onclick = () => auth.signOut();
+function eventDate(data) {
+  if (data.timestamp && data.timestamp.toDate) {
+    return data.timestamp.toDate().toLocaleString("fa-IR");
+  }
+  return data.deviceTime || "زمان نامشخص";
+}
 
+async function loadReports() {
+  $("reportBtn").disabled = true;
+  $("reportMessage").textContent = "در حال دریافت گزارش‌ها...";
+  $("reportList").innerHTML = "";
+
+  try {
+    const employees = await db.collection("employees").get();
+    let allEvents = [];
+
+    for (const employee of employees.docs) {
+      const employeeData = employee.data();
+
+      const eventsSnapshot = await db
+        .collection("attendance")
+        .doc(employee.id)
+        .collection("events")
+        .orderBy("timestamp", "desc")
+        .limit(100)
+        .get();
+
+      eventsSnapshot.forEach(eventDoc => {
+        const data = eventDoc.data();
+
+        allEvents.push({
+          name: employeeData.name || "بدون نام",
+          type: data.eventType || "نامشخص",
+          time: eventDate(data),
+          timestamp: data.timestamp && data.timestamp.toDate
+            ? data.timestamp.toDate().getTime()
+            : 0
+        });
+      });
+    }
+
+    allEvents.sort((a, b) => b.timestamp - a.timestamp);
+
+    if (allEvents.length === 0) {
+      $("reportList").textContent =
+        "هنوز هیچ ورود یا خروجی در سرور ثبت نشده است.";
+      $("reportMessage").textContent =
+        "بررسی انجام شد.";
+      return;
+    }
+
+    allEvents.forEach(event => {
+      const item = document.createElement("div");
+      item.className = "event";
+
+      const name = document.createElement("strong");
+      name.textContent = event.name;
+
+      const type = document.createElement("div");
+      type.className =
+        event.type === "ورود" ? "enter" :
+        event.type === "خروج" ? "exit" : "";
+      type.textContent = "نوع رویداد: " + event.type;
+
+      const time = document.createElement("div");
+      time.className = "small";
+      time.textContent = "زمان ثبت: " + event.time;
+
+      item.append(name, type, time);
+      $("reportList").appendChild(item);
+    });
+
+    $("reportMessage").textContent =
+      "تعداد رویدادهای دریافت‌شده: " + allEvents.length;
+
+  } catch (error) {
+    $("reportMessage").textContent =
+      "خطا در دریافت گزارش: " + error.message;
+  } finally {
+    $("reportBtn").disabled = false;
+  }
+}
+
+$("reportBtn").onclick = loadReports;
+$("logoutBtn").onclick = () => auth.signOut();
 $("employeeLogoutBtn").onclick = () => auth.signOut();
 
 </script>
