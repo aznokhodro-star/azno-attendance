@@ -5,6 +5,9 @@ on:
     branches:
       - main
       - feature/hybrid-geofence-attendance
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
