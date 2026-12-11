@@ -604,24 +604,12 @@ class MainActivity : Activity() {
         val actions1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         actions1.addView(managerActionButton("＋ افزودن کارمند") { showAddEmployeeDialog() },
             LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginEnd = dp(5) })
-        actions1.addView(managerActionButton("♙ فهرست کارکنان") {
-            findManagerContainer("employeesContainer")?.let {
-                it.requestFocus()
-                scroll.smoothScrollTo(0, it.top)
-            }
-        }, LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginStart = dp(5) })
-        content.addView(actions1)
-        val actions2 = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(8), 0, dp(10))
-        }
-        actions2.addView(managerActionButton("▤ گزارش‌ها") {
-            findManagerContainer("reportsContainer")?.let { scroll.smoothScrollTo(0, it.top) }
-        }, LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginEnd = dp(5) })
-        actions2.addView(managerActionButton("⚙ تنظیمات") {
+        actions1.addView(managerActionButton("⚙ تنظیمات") {
             showManagerSettings()
         }, LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginStart = dp(5) })
-        content.addView(actions2)
+        content.addView(actions1, LinearLayout.LayoutParams(-1, -2).apply {
+            bottomMargin = dp(10)
+        })
         val actions3 = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, dp(2), 0, dp(10))
@@ -921,7 +909,7 @@ class MainActivity : Activity() {
             return
         }
 
-        statusText.text = "در حال دریافت فهرست کارکنان و گزارش‌ها..."
+        statusText.text = "در حال دریافت فهرست کارکنان..."
         val employeesContainer = findManagerContainer("employeesContainer") ?: return
         employeesContainer.removeAllViews()
 
@@ -992,7 +980,7 @@ class MainActivity : Activity() {
                     })
                 }
 
-                loadEmployeeEvents(employees, 0, mutableListOf())
+                statusText.text = "فهرست کارکنان دریافت شد."
                 loadManagerLeaveRequests()
             }
             .addOnFailureListener { error ->
