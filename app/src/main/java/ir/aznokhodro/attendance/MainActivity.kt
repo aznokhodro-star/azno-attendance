@@ -67,6 +67,7 @@ class MainActivity : Activity() {
     private lateinit var passwordInput: EditText
     private val clockHandler = Handler(Looper.getMainLooper())
     private var clockRunnable: Runnable? = null
+    private var managerLeaveButton: Button? = null
 
     private val auth by lazy { FirebaseAuth.getInstance() }
     private val db by lazy { FirebaseFirestore.getInstance() }
@@ -629,6 +630,14 @@ class MainActivity : Activity() {
             showMonthlyWorkReportScreen()
         }, LinearLayout.LayoutParams(-1, dp(52)))
         content.addView(actions3)
+
+        managerLeaveButton = managerActionButton("✉ درخواست‌های مرخصی") {
+            findManagerContainer("leaveContainer")?.let { scroll.smoothScrollTo(0, it.top) }
+        }
+        managerLeaveButton?.tag = "managerLeaveButton"
+        content.addView(managerLeaveButton, LinearLayout.LayoutParams(-1, dp(52)).apply {
+            bottomMargin = dp(8)
+        })
 
         content.addView(managerActionButton("▤ تاریخچه ورود و خروج‌ها") {
             showAttendanceHistoryScreen()
@@ -1281,6 +1290,14 @@ class MainActivity : Activity() {
             .addOnSuccessListener { snapshot ->
                 val docs = snapshot.documents.sortedByDescending {
                     it.getTimestamp("createdAt")?.toDate()?.time ?: 0L
+                }
+                val pendingCount = docs.count {
+                    (it.getString("status") ?: "در انتظار بررسی") == "در انتظار بررسی"
+                }
+                managerLeaveButton?.text = if (pendingCount > 0) {
+                    "✉ درخواست‌های مرخصی  🔴 ${persianDigits(pendingCount.toString())}"
+                } else {
+                    "✉ درخواست‌های مرخصی"
                 }
                 if (docs.isEmpty()) {
                     container.addView(makeMessage("درخواستی برای مرخصی ثبت نشده است."))
