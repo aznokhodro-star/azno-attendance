@@ -1322,18 +1322,114 @@ class MainActivity : Activity() {
                     return@addOnSuccessListener
                 }
                 docs.forEach { doc ->
-                    container.addView(makePersonCard(
+                    val card = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        background = rounded(Color.WHITE, silver)
+                        setPadding(dp(8), dp(6), dp(8), dp(8))
+                    }
+                    card.addView(makePersonCard(
                         doc.getString("employeeName") ?: "کارمند",
                         doc.getString("title") ?: "بدون عنوان",
                         doc.getString("status") ?: "جدید",
                         R.drawable.avatar_male,
                         doc.getString("status") == "انجام شد"
                     ))
+                    val actions = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        layoutDirection = android.view.View.LAYOUT_DIRECTION_RTL
+                    }
+                    actions.addView(Button(this).apply {
+                        text = "ویرایش وظیفه"
+                        styleButton(this, true)
+                        setOnClickListener { showEditTaskDialog(doc) }
+                    }, LinearLayout.LayoutParams(0, dp(44), 1f).apply {
+                        marginEnd = dp(5)
+                    })
+                    actions.addView(Button(this).apply {
+                        text = "حذف وظیفه"
+                        styleButton(this, false)
+                        setOnClickListener {
+                            AlertDialog.Builder(this@MainActivity)
+                                .setTitle("حذف وظیفه")
+                                .setMessage("آیا از حذف این وظیفه برای «${doc.getString("employeeName") ?: "کارمند"}» مطمئن هستید؟ این عمل قابل بازگشت نیست.")
+                                .setNegativeButton("انصراف", null)
+                                .setPositiveButton("حذف") { _, _ ->
+                                    doc.reference.delete()
+                                        .addOnSuccessListener {
+                                            Toast.makeText(this@MainActivity, "وظیفه حذف شد.", Toast.LENGTH_SHORT).show()
+                                            loadManagerTasks()
+                                        }
+                                        .addOnFailureListener { error ->
+                                            Toast.makeText(this@MainActivity, "حذف وظیفه ناموفق بود: ${error.message}", Toast.LENGTH_LONG).show()
+                                        }
+                                }
+                                .show()
+                        }
+                    }, LinearLayout.LayoutParams(0, dp(44), 1f).apply {
+                        marginStart = dp(5)
+                    })
+                    card.addView(actions)
+                    container.addView(card, LinearLayout.LayoutParams(-1, -2).apply {
+                        bottomMargin = dp(10)
+                    })
                 }
             }
             .addOnFailureListener { e ->
                 container.addView(makeMessage("دریافت وظایف ناموفق بود: " + e.message))
             }
+    }
+
+    private fun showEditTaskDialog(task: DocumentSnapshot) {
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(8), dp(18), 0)
+        }
+        val title = EditText(this).apply {
+            hint = "عنوان وظیفه"
+            setText(task.getString("title") ?: "")
+        }
+        val description = EditText(this).apply {
+            hint = "توضیحات وظیفه"
+            minLines = 2
+            gravity = Gravity.TOP or Gravity.RIGHT
+            setText(task.getString("description") ?: "")
+        }
+        styleInput(title)
+        styleInput(description)
+        form.addView(title, LinearLayout.LayoutParams(-1, dp(54)).apply {
+            bottomMargin = dp(8)
+        })
+        form.addView(description, LinearLayout.LayoutParams(-1, dp(90)))
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("ویرایش وظیفه")
+            .setView(form)
+            .setNegativeButton("انصراف", null)
+            .setPositiveButton("ذخیره تغییرات", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                if (title.text.isBlank()) {
+                    Toast.makeText(this, "عنوان وظیفه را وارد کنید.", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = false
+                task.reference.update(
+                    mapOf(
+                        "title" to title.text.toString().trim(),
+                        "description" to description.text.toString().trim(),
+                        "updatedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()
+                    )
+                ).addOnSuccessListener {
+                    dialog.dismiss()
+                    Toast.makeText(this, "تغییرات وظیفه ذخیره شد.", Toast.LENGTH_SHORT).show()
+                    loadManagerTasks()
+                }.addOnFailureListener { error ->
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = true
+                    Toast.makeText(this, "ویرایش وظیفه ناموفق بود: ${error.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+        dialog.show()
     }
 
     private fun loadEmployeeEvents(
