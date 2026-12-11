@@ -30,6 +30,8 @@ import androidx.core.app.ActivityCompat
 import com.google.android.gms.location.Geofence
 import com.google.android.gms.location.GeofencingRequest
 import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
+import com.google.android.gms.tasks.CancellationTokenSource
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
@@ -1694,82 +1696,86 @@ class MainActivity : Activity() {
             Toast.makeText(this, "ابتدا وارد حساب کارمندی شوید.", Toast.LENGTH_LONG).show()
             return
         }
-
         val targetState = if (eventType == "ورود") "inside" else "outside"
         if (attendancePrefs.getString("workplaceState", null) == targetState) {
-            Toast.makeText(this, "وضعیت فعلی شما قبلاً «$eventType» ثبت شده است.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "وضعیت فعلی شما قبلاً ثبت شده است.", Toast.LENGTH_LONG).show()
             return
         }
-
-        val reasonInput = EditText(this).apply {
-            hint = "علت ثبت دستی (اجباری)"
-            minLines = 2
-            gravity = Gravity.TOP or Gravity.RIGHT
+        if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            Toast.makeText(this, "برای ثبت دستی، مجوز مکان‌یابی دقیق را فعال کنید.", Toast.LENGTH_LONG).show()
+            return
         }
+        val reasonInput = EditText(this).apply { hint = "علت ثبت دستی (اجباری)"; minLines = 2; gravity = Gravity.TOP or Gravity.RIGHT }
         styleInput(reasonInput)
         val dialog = AlertDialog.Builder(this)
-            .setTitle("ثبت دستی $eventType")
-            .setMessage("این رویداد با برچسب «ثبت دستی» در گزارش مدیر نمایش داده می‌شود.")
-            .setView(reasonInput)
-            .setNegativeButton("انصراف", null)
-            .setPositiveButton("ثبت", null)
-            .create()
-
+            .setTitle("ثبت دستی " + eventType)
+            .setMessage("ثبت دستی فقط پس از تأیید حضور GPS در محدوده محل کار امکان‌پذیر است.")
+            .setView(reasonInput).setNegativeButton("انصراف", null)
+            .setPositiveButton("بررسی موقعیت و ثبت", null).create()
         dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val submitButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            submitButton.setOnClickListener {
                 val reason = reasonInput.text.toString().trim()
-                if (reason.isBlank()) {
-                    reasonInput.error = "علت ثبت دستی را وارد کنید."
-                    return@setOnClickListener
-                }
-
-                val now = System.currentTimeMillis()
-                val employeeName = attendancePrefs.getString("employeeName", "کارمند") ?: "کارمند"
-                val eventId = java.util.UUID.randomUUID().toString()
-                val deviceTime = SimpleDateFormat(
-                    "yyyy/MM/dd - HH:mm:ss", Locale("fa", "IR")
-                ).format(Date(now))
-                val record = hashMapOf(
-                    "eventId" to eventId,
-                    "userId" to userId,
-                    "employeeName" to employeeName,
-                    "eventType" to eventType,
-                    "source" to "MANUAL",
-                    "reason" to reason,
-                    "deviceTime" to deviceTime,
-                    "deviceTimestamp" to now,
-                    "timestamp" to com.google.firebase.firestore.FieldValue.serverTimestamp()
-                )
-
-                val localEvents = "${eventType} | ${deviceTime} | ${employeeName} | ثبت دستی\n" +
-                    (attendancePrefs.getString("events", "") ?: "")
-                val saved = attendancePrefs.edit()
-                    .putString("workplaceState", targetState)
-                    .putString("lastTransitionType", eventType)
-                    .putLong("lastTransitionAt", now)
-                    .putString("events", localEvents.take(4000))
-                    .commit()
-                if (!saved) {
-                    Toast.makeText(this, "ذخیره محلی انجام نشد؛ دوباره تلاش کنید.", Toast.LENGTH_LONG).show()
-                    return@setOnClickListener
-                }
-
-                db.collection("attendance").document(userId)
-                    .collection("events").document(eventId).set(record)
-                    .addOnSuccessListener {
-                        Toast.makeText(this, "ثبت دستی $eventType انجام شد.", Toast.LENGTH_LONG).show()
-                        refreshHistory()
+                if (reason.isBlank()) { reasonInput.error = "علت ثبت دستی را وارد کنید."; return@setOnClickListener }
+                submitButton.isEnabled = false
+                submitButton.text = "در حال بررسی GPS..."
+                val tokenSource = CancellationTokenSource()
+                LocationServices.getFusedLocationProviderClient(this)
+                    .getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, tokenSource.token)
+                    .addOnSuccessListener { location ->
+                        if (location == null) {
+                            submitButton.isEnabled = true; submitButton.text = "بررسی موقعیت و ثبت"
+                            Toast.makeText(this, "موقعیت GPS دریافت نشد. GPS را روشن کنید و دوباره تلاش کنید.", Toast.LENGTH_LONG).show()
+                            return@addOnSuccessListener
+                        }
+                        val accuracy = location.accuracy
+                        val distance = FloatArray(1)
+                        android.location.Location.distanceBetween(location.latitude, location.longitude, latitude, longitude, distance)
+                        if (!accuracy.isFinite() || accuracy > 50f || distance[0] + accuracy > radius) {
+                            submitButton.isEnabled = true; submitButton.text = "بررسی موقعیت و ثبت"
+                            Toast.makeText(this, "در محل کار قرار بگیرید و سپس ثبت " + eventType + " را بزنید. خارج از محدوده امکان ثبت وجود ندارد.", Toast.LENGTH_LONG).show()
+                            return@addOnSuccessListener
+                        }
+                        saveManualAttendance(userId, eventType, targetState, reason, dialog)
                     }
                     .addOnFailureListener { error ->
-                        Toast.makeText(this, "رویداد در صف همگام‌سازی قرار گرفت: ${error.message}", Toast.LENGTH_LONG).show()
-                        refreshHistory()
+                        submitButton.isEnabled = true; submitButton.text = "بررسی موقعیت و ثبت"
+                        Toast.makeText(this, "بررسی GPS ناموفق بود؛ ثبت انجام نشد. " + (error.message ?: ""), Toast.LENGTH_LONG).show()
                     }
-                dialog.dismiss()
             }
         }
         dialog.show()
     }
 
+    private fun saveManualAttendance(userId: String, eventType: String, targetState: String, reason: String, dialog: AlertDialog) {
+        if (attendancePrefs.getString("workplaceState", null) == targetState) {
+            Toast.makeText(this, "این وضعیت قبلاً ثبت شده است.", Toast.LENGTH_LONG).show(); dialog.dismiss(); return
+        }
+        val now = System.currentTimeMillis()
+        val employeeName = attendancePrefs.getString("employeeName", "کارمند") ?: "کارمند"
+        val eventId = java.util.UUID.randomUUID().toString()
+        val deviceTime = SimpleDateFormat("yyyy/MM/dd - HH:mm:ss", Locale("fa", "IR")).format(Date(now))
+        val record = hashMapOf(
+            "eventId" to eventId, "userId" to userId, "employeeName" to employeeName,
+            "eventType" to eventType, "source" to "MANUAL", "reason" to reason,
+            "deviceTime" to deviceTime, "deviceTimestamp" to now,
+            "timestamp" to com.google.firebase.firestore.FieldValue.serverTimestamp()
+        )
+        val localEvents = eventType + " | " + deviceTime + " | " + employeeName + " | ثبت دستی\n" + (attendancePrefs.getString("events", "") ?: "")
+        val saved = attendancePrefs.edit().putString("workplaceState", targetState)
+            .putString("lastTransitionType", eventType).putLong("lastTransitionAt", now)
+            .putString("events", localEvents.take(4000)).commit()
+        if (!saved) { Toast.makeText(this, "ذخیره محلی انجام نشد؛ دوباره تلاش کنید.", Toast.LENGTH_LONG).show(); return }
+        db.collection("attendance").document(userId).collection("events").document(eventId).set(record)
+            .addOnSuccessListener {
+                val successMessage = if (eventType == "ورود") "ورود شما با موفقیت ثبت شد." else "خروج شما با موفقیت ثبت شد."
+                Toast.makeText(this, successMessage, Toast.LENGTH_LONG).show(); refreshHistory()
+            }
+            .addOnFailureListener { error ->
+                Toast.makeText(this, "رویداد در صف همگام‌سازی قرار گرفت: " + error.message, Toast.LENGTH_LONG).show(); refreshHistory()
+            }
+        dialog.dismiss()
+    }
     private fun logout() {
         stopManagerClock()
         GeofenceRegistration.remove(this)
