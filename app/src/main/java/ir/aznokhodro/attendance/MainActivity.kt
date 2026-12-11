@@ -43,7 +43,9 @@ private data class AttendanceItem(
     val employeeName: String,
     val eventType: String,
     val displayTime: String,
-    val sortTime: Long
+    val sortTime: Long,
+    val source: String = "AUTO_GEOFENCE",
+    val reason: String = ""
 )
 
 class MainActivity : Activity() {
@@ -1525,7 +1527,9 @@ class MainActivity : Activity() {
                                     employeeName = employeeName,
                                     eventType = eventDoc.getString("eventType") ?: "نامشخص",
                                     displayTime = displayTime,
-                                    sortTime = sortTime
+                                    sortTime = sortTime,
+                                    source = eventDoc.getString("source") ?: "AUTO_GEOFENCE",
+                                    reason = eventDoc.getString("reason") ?: ""
                                 )
                             )
                         }
@@ -1566,7 +1570,8 @@ class MainActivity : Activity() {
             val isFemale = event.employeeName.startsWith("خانم")
             reportsContainer.addView(makePersonCard(
                 event.employeeName,
-                event.displayTime,
+                event.displayTime + " • " + if (event.source == "MANUAL") "ثبت دستی" else "ثبت خودکار GPS" +
+                    if (event.reason.isNotBlank()) " • علت: ${event.reason}" else "",
                 typeLabel,
                 if (isFemale) R.drawable.avatar_female else R.drawable.avatar_male,
                 typeLabel == "ورود"
