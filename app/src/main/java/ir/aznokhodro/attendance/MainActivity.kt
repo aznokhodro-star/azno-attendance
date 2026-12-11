@@ -1277,6 +1277,7 @@ class MainActivity : Activity() {
     }
 
     private fun showManagerLeaveRequestsScreen() {
+        // Leave requests are intentionally kept off the manager dashboard.
         stopManagerClock()
         root = makeRoot()
         root.setPadding(dp(14), dp(14), dp(14), dp(12))
