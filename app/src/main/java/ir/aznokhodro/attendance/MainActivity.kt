@@ -1138,46 +1138,133 @@ class MainActivity : Activity() {
         dialog.show()
     }
 
-    private fun showEmployeeLeaveStatus() {
+    private fun showEmployeeLeaveStatus(employeeName: String) {
         val uid = auth.currentUser?.uid ?: return
-        Toast.makeText(this, "در حال دریافت وضعیت درخواست‌ها...", Toast.LENGTH_SHORT).show()
+        stopManagerClock()
+        root = makeRoot()
+        root.setPadding(dp(14), dp(14), dp(14), dp(14))
+        root.layoutDirection = android.view.View.LAYOUT_DIRECTION_RTL
+
+        val scroll = ScrollView(this)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = android.view.View.LAYOUT_DIRECTION_RTL
+            setPadding(0, 0, 0, dp(12))
+        }
+        content.addView(TextView(this).apply {
+            text = "وضعیت درخواست‌های مرخصی"
+            textSize = 21f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(navy)
+            gravity = Gravity.RIGHT
+            setPadding(dp(2), dp(8), dp(2), dp(14))
+        })
+        content.addView(TextView(this).apply {
+            text = "در این صفحه می‌توانید نتیجه بررسی درخواست‌های خود را مشاهده کنید."
+            textSize = 13f
+            setTextColor(ink)
+            gravity = Gravity.RIGHT
+            setPadding(dp(2), 0, dp(2), dp(14))
+        })
+
+        val loading = makeMessage("در حال دریافت درخواست‌ها...")
+        content.addView(loading, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+        content.addView(Button(this).apply {
+            text = "← بازگشت به صفحه کارمند"
+            styleButton(this, false)
+            setOnClickListener { showEmployeeDashboard(employeeName) }
+        }, LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(8) })
+
+        scroll.addView(content)
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        setContentView(root)
+
         db.collection("leaveRequests")
             .whereEqualTo("employeeId", uid)
             .get()
             .addOnSuccessListener { snapshot ->
+                content.removeView(loading)
                 val requests = snapshot.documents.sortedByDescending {
                     it.getTimestamp("createdAt")?.toDate()?.time ?: 0L
                 }
                 if (requests.isEmpty()) {
-                    AlertDialog.Builder(this)
-                        .setTitle("وضعیت درخواست‌های مرخصی")
-                        .setMessage("هنوز درخواست مرخصی ثبت نکرده‌اید.")
-                        .setPositiveButton("باشه", null)
-                        .show()
+                    content.addView(makeMessage("هنوز درخواستی ثبت نکرده‌اید."), 2)
                     return@addOnSuccessListener
                 }
 
-                val lines = requests.mapIndexed { index, doc ->
+                requests.forEachIndexed { index, doc ->
                     val status = doc.getString("status") ?: "در انتظار بررسی"
-                    val statusText = when (status) {
-                        "تأیید شد" -> "✅ تأیید شد"
-                        "رد شد" -> "❌ رد شد"
-                        else -> "⏳ در انتظار بررسی"
+                    val statusLabel = when (status) {
+                        "تأیید شد" -> "✓ تأیید شده"
+                        "رد شد" -> "✕ رد شده"
+                        else -> "◷ در انتظار بررسی"
                     }
-                    (index + 1).toString() + ". از " +
-                        (doc.getString("startDate") ?: "—") + " تا " +
-                        (doc.getString("endDate") ?: "—") +
-                        "\\nعلت: " + (doc.getString("reason") ?: "—") +
-                        "\\nنتیجه مدیر: " + statusText
+                    val statusColor = when (status) {
+                        "تأیید شد" -> Color.rgb(32, 139, 83)
+                        "رد شد" -> Color.rgb(190, 55, 55)
+                        else -> Color.rgb(190, 125, 25)
+                    }
+                    val card = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        layoutDirection = android.view.View.LAYOUT_DIRECTION_RTL
+                        background = rounded(Color.WHITE, silver)
+                        setPadding(dp(14), dp(12), dp(14), dp(12))
+                    }
+                    val topRow = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                    }
+                    topRow.addView(TextView(this).apply {
+                        text = "درخواست " + persianDigits((index + 1).toString())
+                        textSize = 15f
+                        typeface = Typeface.DEFAULT_BOLD
+                        setTextColor(navy)
+                        gravity = Gravity.RIGHT
+                    }, LinearLayout.LayoutParams(0, -2, 1f))
+                    topRow.addView(TextView(this).apply {
+                        text = statusLabel
+                        textSize = 13f
+                        typeface = Typeface.DEFAULT_BOLD
+                        setTextColor(statusColor)
+                        gravity = Gravity.LEFT
+                    })
+                    card.addView(topRow)
+                    card.addView(TextView(this).apply {
+                        text = "از " + (doc.getString("startDate") ?: "—") + " تا " + (doc.getString("endDate") ?: "—")
+                        textSize = 13f
+                        setTextColor(ink)
+                        gravity = Gravity.RIGHT
+                        setPadding(0, dp(10), 0, dp(8))
+                    })
+                    card.addView(TextView(this).apply {
+                        text = "علت مرخصی"
+                        textSize = 12f
+                        typeface = Typeface.DEFAULT_BOLD
+                        setTextColor(navy)
+                        gravity = Gravity.RIGHT
+                    })
+                    card.addView(TextView(this).apply {
+                        text = doc.getString("reason")?.takeIf { it.isNotBlank() } ?: "—"
+                        textSize = 14f
+                        setTextColor(ink)
+                        gravity = Gravity.RIGHT
+                        setPadding(0, dp(4), 0, dp(8))
+                    })
+                    card.addView(TextView(this).apply {
+                        text = "نتیجه بررسی مدیر: " + statusLabel
+                        textSize = 12f
+                        setTextColor(statusColor)
+                        gravity = Gravity.RIGHT
+                    })
+                    content.addView(card, 2 + index, LinearLayout.LayoutParams(-1, -2).apply {
+                        bottomMargin = dp(10)
+                    })
                 }
-                AlertDialog.Builder(this)
-                    .setTitle("وضعیت درخواست‌های مرخصی")
-                    .setMessage(lines.joinToString("\\n\\n"))
-                    .setPositiveButton("بستن", null)
-                    .show()
             }
             .addOnFailureListener { error ->
-                Toast.makeText(this, "دریافت وضعیت مرخصی ناموفق بود: " + error.message, Toast.LENGTH_LONG).show()
+                content.removeView(loading)
+                content.addView(makeMessage("دریافت درخواست‌ها ناموفق بود. لطفاً دوباره تلاش کنید."), 2)
+                Toast.makeText(this, "خطا در دریافت وضعیت مرخصی: " + error.message, Toast.LENGTH_LONG).show()
             }
     }
 
