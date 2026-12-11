@@ -7,6 +7,10 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.Base64
+import java.io.ByteArrayOutputStream
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -1018,7 +1022,9 @@ class MainActivity : Activity() {
                         jobTitle,
                         if (active) "فعال" else "غیرفعال",
                         if (isFemale) R.drawable.avatar_female else R.drawable.avatar_male,
-                        active
+                        active,
+                        data["photoBase64"] as? String,
+                        { chooseEmployeePhoto(employee.id) }
                     ))
                     if (employee.id != managerUid) {
                         employeeCard.addView(Button(this).apply {
@@ -2258,12 +2264,76 @@ class MainActivity : Activity() {
         search(stats)?.text = value
     }
 
+    private var pendingEmployeePhotoId: String? = null
+
+    private fun chooseEmployeePhoto(employeeId: String) {
+        pendingEmployeePhotoId = employeeId
+        val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+            type = "image/*"
+            addCategory(Intent.CATEGORY_OPENABLE)
+        }
+        try {
+            startActivityForResult(Intent.createChooser(intent, "انتخاب عکس کارمند"), 202)
+        } catch (_: Exception) {
+            pendingEmployeePhotoId = null
+            Toast.makeText(this, "امکان باز کردن گالری وجود ندارد.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    @Deprecated("Deprecated in Android, retained for compatibility with the current Activity")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != 202) return
+        val employeeId = pendingEmployeePhotoId
+        pendingEmployeePhotoId = null
+        if (resultCode != Activity.RESULT_OK || employeeId == null) return
+        val uri = data?.data ?: return
+        saveEmployeePhoto(employeeId, uri)
+    }
+
+    private fun saveEmployeePhoto(employeeId: String, uri: Uri) {
+        try {
+            val input = contentResolver.openInputStream(uri)
+                ?: throw IllegalStateException("فایل عکس قابل خواندن نیست.")
+            val original = input.use { BitmapFactory.decodeStream(it) }
+                ?: throw IllegalArgumentException("فایل انتخاب‌شده تصویر معتبر نیست.")
+            val maxSide = 420
+            val scale = minOf(1f, maxSide.toFloat() / maxOf(original.width, original.height))
+            val width = (original.width * scale).toInt().coerceAtLeast(1)
+            val height = (original.height * scale).toInt().coerceAtLeast(1)
+            val resized = if (width != original.width || height != original.height)
+                Bitmap.createScaledBitmap(original, width, height, true) else original
+            val output = ByteArrayOutputStream()
+            resized.compress(Bitmap.CompressFormat.JPEG, 78, output)
+            if (resized !== original) resized.recycle()
+            if (original !== resized) original.recycle()
+            val encoded = Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
+            if (encoded.length > 850_000) {
+                Toast.makeText(this, "حجم عکس پس از فشرده‌سازی زیاد است؛ عکس دیگری انتخاب کنید.", Toast.LENGTH_LONG).show()
+                return
+            }
+            db.collection("employees").document(employeeId)
+                .update("photoBase64", encoded)
+                .addOnSuccessListener {
+                    Toast.makeText(this, "عکس کارمند ذخیره شد.", Toast.LENGTH_SHORT).show()
+                    loadManagerData()
+                }
+                .addOnFailureListener { error ->
+                    Toast.makeText(this, "ذخیره عکس ناموفق بود: " + (error.message ?: ""), Toast.LENGTH_LONG).show()
+                }
+        } catch (error: Exception) {
+            Toast.makeText(this, "خواندن یا آماده‌سازی عکس ناموفق بود: " + (error.message ?: ""), Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun makePersonCard(
         name: String,
         subtitle: String,
         status: String,
         avatarRes: Int,
-        positive: Boolean
+        positive: Boolean,
+        photoBase64: String? = null,
+        onAvatarClick: (() -> Unit)? = null
     ): LinearLayout {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -2275,6 +2345,19 @@ class MainActivity : Activity() {
         val avatar = ImageView(this).apply {
             setImageResource(avatarRes)
             scaleType = ImageView.ScaleType.CENTER_CROP
+            photoBase64?.takeIf { it.isNotBlank() }?.let { encoded ->
+                try {
+                    val bytes = Base64.decode(encoded, Base64.DEFAULT)
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { setImageBitmap(it) }
+                } catch (_: Exception) {
+                    setImageResource(avatarRes)
+                }
+            }
+            if (onAvatarClick != null) {
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { onAvatarClick() }
+            }
         }
         card.addView(avatar, LinearLayout.LayoutParams(dp(54), dp(54)).apply {
             marginEnd = dp(12)
