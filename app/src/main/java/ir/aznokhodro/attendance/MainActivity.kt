@@ -644,13 +644,9 @@ class MainActivity : Activity() {
         content.addView(employeesContainer)
 
         statusText = TextView(this).apply {
-            text = "در حال دریافت اطلاعات..."
-            textSize = 13f
-            setTextColor(ink)
-            gravity = Gravity.CENTER
-            setPadding(0, dp(8), 0, dp(8))
+            text = ""
+            visibility = android.view.View.GONE
         }
-        content.addView(statusText)
         content.addView(Button(this).apply {
             text = "به‌روزرسانی اطلاعات"
             styleButton(this)
