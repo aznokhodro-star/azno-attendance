@@ -93,20 +93,20 @@ class GeofenceReceiver : BroadcastReceiver() {
             )
 
             // Firestore Android SDK persists pending writes locally while offline and syncs when connectivity returns.
-            FirebaseFirestore.getInstance()
+            val writeTask = FirebaseFirestore.getInstance()
                 .collection("attendance")
                 .document(userId)
                 .collection("events")
                 .document(eventId)
                 .set(record)
-                .addOnSuccessListener {
-                    Log.i("AzNoAttendance", "Attendance saved: $eventName")
-                    pendingResult.finish()
-                }
-                .addOnFailureListener { error ->
-                    Log.e("AzNoAttendance", "Attendance upload failed; local event retained.", error)
-                    pendingResult.finish()
-                }
+
+            // Firestore queues the write locally; finish the short-lived broadcast promptly.
+            pendingResult.finish()
+            writeTask.addOnSuccessListener {
+                Log.i("AzNoAttendance", "Attendance synced: $eventName")
+            }.addOnFailureListener { error ->
+                Log.e("AzNoAttendance", "Attendance sync failed; local event retained.", error)
+            }
 
         } catch (error: Exception) {
             Log.e("AzNoAttendance", "Unexpected geofence processing error.", error)
