@@ -934,9 +934,7 @@ class MainActivity : Activity() {
 
         statusText.text = "در حال دریافت فهرست کارکنان و گزارش‌ها..."
         val employeesContainer = findManagerContainer("employeesContainer") ?: return
-        val reportsContainer = findManagerContainer("reportsContainer") ?: return
         employeesContainer.removeAllViews()
-        reportsContainer.removeAllViews()
 
         db.collection("employees").get()
             .addOnSuccessListener { employeeSnapshot ->
@@ -1586,14 +1584,13 @@ class MainActivity : Activity() {
         }
         root.addView(countText)
 
-        val refreshButton = managerActionButton("به‌روزرسانی سوابق") { loadAttendanceHistoryPage(searchInput, countText, historyList) }
-        root.addView(refreshButton, LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(8) })
-
         val scroll = ScrollView(this)
         val historyList = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = android.view.View.LAYOUT_DIRECTION_RTL
         }
+        val refreshButton = managerActionButton("به‌روزرسانی سوابق") { loadAttendanceHistoryPage(searchInput, countText, historyList) }
+        root.addView(refreshButton, LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(8) })
         scroll.addView(historyList)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
