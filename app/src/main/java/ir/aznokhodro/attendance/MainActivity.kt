@@ -1364,7 +1364,7 @@ class MainActivity : Activity() {
                 }
             }
             .addOnFailureListener { e ->
-                container.addView(makeMessage("دریافت درخواست‌ها ناموفق بود: " + e.message))
+                container?.addView(makeMessage("دریافت درخواست‌ها ناموفق بود: " + e.message))
             }
     }
 
