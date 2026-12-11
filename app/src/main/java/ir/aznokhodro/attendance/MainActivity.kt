@@ -634,7 +634,12 @@ class MainActivity : Activity() {
             showAttendanceHistoryScreen()
         }, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(2); bottomMargin = dp(8) })
 
-        content.addView(sectionHeading("فهرست کارکنان"))
+        content.addView(sectionHeading("کارکنان و سمت‌ها"))
+        content.addView(Button(this).apply {
+            text = "＋ تعیین وظیفه"
+            styleButton(this)
+            setOnClickListener { showAssignTaskDialog() }
+        }, LinearLayout.LayoutParams(-1, dp(50)).apply { bottomMargin = dp(8) })
         val employeesContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             tag = "employeesContainer"
@@ -647,17 +652,6 @@ class MainActivity : Activity() {
             tag = "leaveContainer"
         }
         content.addView(leaveContainer)
-
-        content.addView(sectionHeading("وظایف کارکنان"))
-        content.addView(Button(this).apply {
-            text = "＋ تعیین وظیفه جدید"; styleButton(this)
-            setOnClickListener { showAssignTaskDialog() }
-        }, LinearLayout.LayoutParams(-1, dp(50)).apply { bottomMargin = dp(8) })
-        val tasksContainer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            tag = "tasksContainer"
-        }
-        content.addView(tasksContainer)
 
         statusText = TextView(this).apply {
             text = "در حال دریافت اطلاعات..."
@@ -949,6 +943,7 @@ class MainActivity : Activity() {
                     val data = employee.data ?: emptyMap<String, Any>()
                     val name = data["name"] as? String ?: "بدون نام"
                     val email = data["email"] as? String ?: "ایمیل ثبت نشده"
+                    val jobTitle = (data["jobTitle"] as? String).orEmpty().ifBlank { "سمت تعیین نشده" }
                     val active = data["active"] as? Boolean == true
                     val genderValue = (data["gender"] ?: data["sex"] ?: "").toString()
                     val isFemale = (data["isFemale"] as? Boolean)
@@ -961,8 +956,8 @@ class MainActivity : Activity() {
                     }
                     employeeCard.addView(makePersonCard(
                         name,
-                        email,
-                        if (active) "فعال" else "غیرفعال",
+                        (if (active) "فعال" else "غیرفعال") + "  •  " + jobTitle,
+                        "",
                         if (isFemale) R.drawable.avatar_female else R.drawable.avatar_male,
                         active
                     ))
@@ -997,7 +992,6 @@ class MainActivity : Activity() {
 
                 loadEmployeeEvents(employees, 0, mutableListOf())
                 loadManagerLeaveRequests()
-                loadManagerTasks()
             }
             .addOnFailureListener { error ->
                 statusText.text = "خطا در دریافت فهرست کارکنان: ${error.message}"
@@ -1220,15 +1214,14 @@ class MainActivity : Activity() {
                     orientation = LinearLayout.VERTICAL
                     setPadding(dp(18), dp(8), dp(18), 0)
                 }
-                val title = EditText(this).apply { hint = "عنوان وظیفه" }
-                val description = EditText(this).apply {
-                    hint = "توضیحات وظیفه"
-                    minLines = 2
-                    gravity = Gravity.TOP or Gravity.RIGHT
+                val jobTitle = EditText(this).apply {
+                    hint = "سمت یا وظیفه شغلی؛ مثل امور اداری، مکانیک"
+                    setSingleLine(true)
                 }
-                styleInput(title); styleInput(description)
-                form.addView(title, LinearLayout.LayoutParams(-1, dp(54)).apply { bottomMargin = dp(8) })
-                form.addView(description, LinearLayout.LayoutParams(-1, dp(90)))
+                styleInput(jobTitle)
+                form.addView(jobTitle, LinearLayout.LayoutParams(-1, dp(54)).apply {
+                    bottomMargin = dp(8)
+                })
                 var selected = 0
                 val chooser = Button(this).apply {
                     text = "انتخاب کارمند: " + names[0]
@@ -1238,45 +1231,46 @@ class MainActivity : Activity() {
                             .setItems(names) { _, which ->
                                 selected = which
                                 text = "انتخاب کارمند: " + names[which]
+                                jobTitle.setText(people[which].getString("jobTitle") ?: "")
                             }.show()
                     }
                 }
-                form.addView(chooser, 0, LinearLayout.LayoutParams(-1, dp(50)).apply { bottomMargin = dp(8) })
+                form.addView(chooser, 0, LinearLayout.LayoutParams(-1, dp(50)).apply {
+                    bottomMargin = dp(8)
+                })
+                jobTitle.setText(people[0].getString("jobTitle") ?: "")
                 val dialog = AlertDialog.Builder(this)
-                    .setTitle("تعیین وظیفه جدید")
+                    .setTitle("تعیین وظیفه کارمند")
+                    .setMessage("سمت یا مسئولیت اصلی کارمند را وارد کنید.")
                     .setView(form)
                     .setNegativeButton("انصراف", null)
-                    .setPositiveButton("ثبت وظیفه", null)
+                    .setPositiveButton("ذخیره", null)
                     .create()
                 dialog.setOnShowListener {
                     dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                        if (title.text.isBlank()) {
-                            Toast.makeText(this, "عنوان وظیفه را وارد کنید.", Toast.LENGTH_SHORT).show()
+                        val value = jobTitle.text.toString().trim()
+                        if (value.isBlank()) {
+                            jobTitle.error = "سمت یا وظیفه را وارد کنید."
                             return@setOnClickListener
                         }
                         val employee = people[selected]
-                        db.collection("tasks").add(
-                            mapOf(
-                                "employeeId" to employee.id,
-                                "employeeName" to (employee.getString("name") ?: "کارمند"),
-                                "title" to title.text.toString().trim(),
-                                "description" to description.text.toString().trim(),
-                                "status" to "جدید",
-                                "createdBy" to managerUid,
-                                "createdAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()
-                            )
-                        ).addOnSuccessListener {
-                            dialog.dismiss()
-                            Toast.makeText(this, "وظیفه برای کارمند ثبت شد.", Toast.LENGTH_LONG).show()
-                            loadManagerTasks()
-                        }.addOnFailureListener { e ->
-                            Toast.makeText(this, "ثبت وظیفه ناموفق بود: " + e.message, Toast.LENGTH_LONG).show()
-                        }
+                        dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = false
+                        db.collection("employees").document(employee.id)
+                            .update("jobTitle", value)
+                            .addOnSuccessListener {
+                                dialog.dismiss()
+                                Toast.makeText(this, "سمت کارمند ذخیره شد.", Toast.LENGTH_SHORT).show()
+                                loadManagerData()
+                            }
+                            .addOnFailureListener { error ->
+                                dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = true
+                                Toast.makeText(this, "ذخیره سمت ناموفق بود: " + error.message, Toast.LENGTH_LONG).show()
+                            }
                     }
                 }
                 dialog.show()
-            }.addOnFailureListener { e ->
-                Toast.makeText(this, "دریافت فهرست کارکنان ناموفق بود: " + e.message, Toast.LENGTH_LONG).show()
+            }.addOnFailureListener { error ->
+                Toast.makeText(this, "دریافت فهرست کارکنان ناموفق بود: " + error.message, Toast.LENGTH_LONG).show()
             }
     }
 
