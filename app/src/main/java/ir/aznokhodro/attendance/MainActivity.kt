@@ -1309,8 +1309,17 @@ class MainActivity : Activity() {
         container?.removeAllViews()
         db.collection("leaveRequests").get()
             .addOnSuccessListener { snapshot ->
+                // Hide duplicate submissions with the same employee, dates and reason.
+                // Keep the newest record so the latest manager decision is displayed.
                 val docs = snapshot.documents.sortedByDescending {
                     it.getTimestamp("createdAt")?.toDate()?.time ?: 0L
+                }.distinctBy { doc ->
+                    listOf(
+                        doc.getString("employeeId") ?: doc.getString("employeeName").orEmpty(),
+                        doc.getString("startDate").orEmpty(),
+                        doc.getString("endDate").orEmpty(),
+                        doc.getString("reason").orEmpty()
+                    ).joinToString("|")
                 }
                 val pendingCount = docs.count {
                     (it.getString("status") ?: "در انتظار بررسی") == "در انتظار بررسی"
