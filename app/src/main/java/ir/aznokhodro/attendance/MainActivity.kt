@@ -481,7 +481,7 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(-1, dp(52)).apply { bottomMargin = dp(8) })
         content.addView(Button(this).apply {
             text = "📋 وضعیت درخواست‌های مرخصی"; styleButton(this, false)
-            setOnClickListener { showEmployeeLeaveStatus() }
+            setOnClickListener { showEmployeeLeaveStatus(name) }
         }, LinearLayout.LayoutParams(-1, dp(52)).apply { bottomMargin = dp(8) })
         content.addView(Button(this).apply {
             text = "✓ وظایف من"; styleButton(this, false)
