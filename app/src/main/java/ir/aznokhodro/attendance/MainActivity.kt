@@ -630,19 +630,16 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(-1, dp(52)))
         content.addView(actions3)
 
+        content.addView(managerActionButton("▤ تاریخچه ورود و خروج‌ها") {
+            showAttendanceHistoryScreen()
+        }, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(2); bottomMargin = dp(8) })
+
         content.addView(sectionHeading("فهرست کارکنان"))
         val employeesContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             tag = "employeesContainer"
         }
         content.addView(employeesContainer)
-
-        content.addView(sectionHeading("آخرین ورود و خروج‌ها"))
-        val reportsContainer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            tag = "reportsContainer"
-        }
-        content.addView(reportsContainer)
 
         content.addView(sectionHeading("گزارش کارکرد ماهانه"))
         val monthlyContainer = LinearLayout(this).apply {
@@ -1548,6 +1545,149 @@ class MainActivity : Activity() {
                 }
                 renderManagerReports(allEvents)
             }
+    }
+
+    private fun showAttendanceHistoryScreen() {
+        stopManagerClock()
+        root = makeRoot()
+        root.layoutDirection = android.view.View.LAYOUT_DIRECTION_RTL
+        root.setPadding(dp(14), dp(14), dp(14), dp(14))
+
+        val topRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = android.view.View.LAYOUT_DIRECTION_RTL
+        }
+        topRow.addView(managerActionButton("بازگشت") { showManagerDashboard() },
+            LinearLayout.LayoutParams(dp(104), dp(48)).apply { marginEnd = dp(8) })
+        topRow.addView(TextView(this).apply {
+            text = "تاریخچه ورود و خروج‌ها"
+            textSize = 20f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(navy)
+            gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        root.addView(topRow, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+
+        val searchInput = EditText(this).apply {
+            hint = "جست‌وجو بر اساس نام کارمند، ورود یا خروج..."
+            textSize = 14f
+            singleLine = true
+        }
+        styleInput(searchInput)
+        root.addView(searchInput, LinearLayout.LayoutParams(-1, dp(54)).apply { bottomMargin = dp(8) })
+
+        val countText = TextView(this).apply {
+            text = "در حال دریافت همه ترددها..."
+            textSize = 13f
+            setTextColor(ink)
+            gravity = Gravity.RIGHT
+            setPadding(dp(4), dp(4), dp(4), dp(8))
+        }
+        root.addView(countText)
+
+        val refreshButton = managerActionButton("به‌روزرسانی سوابق") { loadAttendanceHistoryPage(searchInput, countText, historyList) }
+        root.addView(refreshButton, LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(8) })
+
+        val scroll = ScrollView(this)
+        val historyList = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = android.view.View.LAYOUT_DIRECTION_RTL
+        }
+        scroll.addView(historyList)
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        setContentView(root)
+
+        searchInput.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                renderAttendanceHistoryRows(historyList, countText, attendanceHistoryCache, s?.toString().orEmpty())
+            }
+            override fun afterTextChanged(s: android.text.Editable?) {}
+        })
+        loadAttendanceHistoryPage(searchInput, countText, historyList)
+    }
+
+    private var attendanceHistoryCache: List<AttendanceItem> = emptyList()
+
+    private fun loadAttendanceHistoryPage(searchInput: EditText, countText: TextView, historyList: LinearLayout) {
+        countText.text = "در حال دریافت سوابق همه کارکنان..."
+        historyList.removeAllViews()
+        db.collection("employees").get()
+            .addOnSuccessListener { employeeSnapshot ->
+                val employees = employeeSnapshot.documents.filter { it.id != managerUid }
+                if (employees.isEmpty()) {
+                    attendanceHistoryCache = emptyList()
+                    renderAttendanceHistoryRows(historyList, countText, attendanceHistoryCache, searchInput.text.toString())
+                    return@addOnSuccessListener
+                }
+                val allEvents = java.util.Collections.synchronizedList(mutableListOf<AttendanceItem>())
+                var remaining = employees.size
+                employees.forEach { employee ->
+                    val employeeName = employee.getString("name") ?: "بدون نام"
+                    db.collection("attendance").document(employee.id).collection("events").get()
+                        .addOnCompleteListener { task ->
+                            if (task.isSuccessful) {
+                                task.result?.documents?.forEach { eventDoc ->
+                                    val millis = eventDoc.getLong("deviceTimestamp")
+                                        ?: eventDoc.getTimestamp("timestamp")?.toDate()?.time ?: 0L
+                                    val displayTime = eventDoc.getString("deviceTime")
+                                        ?: if (millis > 0L) SimpleDateFormat("yyyy/MM/dd - HH:mm:ss", Locale.getDefault()).format(Date(millis))
+                                        else "زمان نامشخص"
+                                    allEvents.add(AttendanceItem(
+                                        employeeName = employeeName,
+                                        eventType = eventDoc.getString("eventType") ?: "نامشخص",
+                                        displayTime = displayTime,
+                                        sortTime = millis,
+                                        source = eventDoc.getString("source") ?: "AUTO_GEOFENCE",
+                                        reason = eventDoc.getString("reason") ?: ""
+                                    ))
+                                }
+                            }
+                            remaining--
+                            if (remaining == 0) {
+                                attendanceHistoryCache = allEvents.sortedByDescending { it.sortTime }
+                                renderAttendanceHistoryRows(historyList, countText, attendanceHistoryCache, searchInput.text.toString())
+                            }
+                        }
+                }
+            }
+            .addOnFailureListener { error ->
+                countText.text = "دریافت سوابق ناموفق بود: ${error.message}"
+            }
+    }
+
+    private fun renderAttendanceHistoryRows(
+        container: LinearLayout,
+        countText: TextView,
+        events: List<AttendanceItem>,
+        query: String
+    ) {
+        container.removeAllViews()
+        val term = query.trim()
+        val filtered = if (term.isBlank()) events else events.filter {
+            it.employeeName.contains(term, ignoreCase = true) ||
+                it.eventType.contains(term, ignoreCase = true) ||
+                it.displayTime.contains(term, ignoreCase = true) ||
+                (if (it.source == "MANUAL") "دستی" else "خودکار gps").contains(term, ignoreCase = true)
+        }
+        countText.text = "تعداد کل: ${persianDigits(events.size.toString())}  |  نمایش: ${persianDigits(filtered.size.toString())}"
+        if (filtered.isEmpty()) {
+            container.addView(makeMessage(if (events.isEmpty()) "هنوز ورود یا خروجی ثبت نشده است." else "موردی با این عبارت پیدا نشد."))
+            return
+        }
+        filtered.forEach { event ->
+            val sourceLabel = if (event.source == "MANUAL") "ثبت دستی" else "ثبت خودکار GPS"
+            val subtitle = event.displayTime + " • " + sourceLabel +
+                (if (event.reason.isNotBlank()) " • علت: ${event.reason}" else "")
+            container.addView(makePersonCard(
+                event.employeeName,
+                subtitle,
+                event.eventType,
+                if (event.employeeName.startsWith("خانم")) R.drawable.avatar_female else R.drawable.avatar_male,
+                event.eventType == "ورود"
+            ))
+        }
     }
 
     private fun renderManagerReports(events: MutableList<AttendanceItem>) {
