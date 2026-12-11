@@ -626,7 +626,7 @@ class MainActivity : Activity() {
             setPadding(0, dp(2), 0, dp(10))
         }
         actions3.addView(managerActionButton("▦ گزارش کارکرد ماهانه") {
-            findManagerContainer("monthlyContainer")?.let { scroll.smoothScrollTo(0, it.top) }
+            showMonthlyWorkReportScreen()
         }, LinearLayout.LayoutParams(-1, dp(52)))
         content.addView(actions3)
 
@@ -640,13 +640,6 @@ class MainActivity : Activity() {
             tag = "employeesContainer"
         }
         content.addView(employeesContainer)
-
-        content.addView(sectionHeading("گزارش کارکرد ماهانه"))
-        val monthlyContainer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            tag = "monthlyContainer"
-        }
-        content.addView(monthlyContainer)
 
         content.addView(sectionHeading("درخواست‌های مرخصی"))
         val leaveContainer = LinearLayout(this).apply {
@@ -1510,7 +1503,7 @@ class MainActivity : Activity() {
                         eventSnapshot?.documents?.forEach { eventDoc ->
                             val serverMillis = eventDoc.getTimestamp("timestamp")?.toDate()?.time
                             val deviceMillis = eventDoc.getLong("deviceTimestamp")
-                            val sortTime = serverMillis ?: deviceMillis ?: 0L
+                            val sortTime = deviceMillis ?: serverMillis ?: 0L
                             val displayTime = eventDoc.getString("deviceTime")
                                 ?: if (sortTime > 0L) {
                                     SimpleDateFormat("yyyy/MM/dd - HH:mm:ss", Locale.getDefault())
@@ -1542,6 +1535,189 @@ class MainActivity : Activity() {
                     }
                 }
                 renderManagerReports(allEvents)
+            }
+    }
+
+    private fun showMonthlyWorkReportScreen() {
+        stopManagerClock()
+        root = makeRoot()
+        root.layoutDirection = android.view.View.LAYOUT_DIRECTION_RTL
+        root.setPadding(dp(14), dp(14), dp(14), dp(14))
+        val topRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = android.view.View.LAYOUT_DIRECTION_RTL
+        }
+        topRow.addView(managerActionButton("بازگشت") { showManagerDashboard() },
+            LinearLayout.LayoutParams(dp(104), dp(48)).apply { marginEnd = dp(8) })
+        topRow.addView(TextView(this).apply {
+            text = "گزارش کارکرد ماهانه کارکنان"
+            textSize = 19f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(navy)
+            gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        root.addView(topRow, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+        val status = TextView(this).apply {
+            text = "در حال محاسبه ساعت‌های کاری..."
+            textSize = 13f
+            setTextColor(ink)
+            gravity = Gravity.RIGHT
+            setPadding(dp(4), dp(6), dp(4), dp(10))
+        }
+        root.addView(status)
+        val scroll = ScrollView(this)
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = android.view.View.LAYOUT_DIRECTION_RTL
+        }
+        scroll.addView(list)
+        root.addView(managerActionButton("به‌روزرسانی گزارش") {
+            loadMonthlyWorkReport(status, list)
+        }, LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(8) })
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        setContentView(root)
+        loadMonthlyWorkReport(status, list)
+    }
+
+    private fun loadMonthlyWorkReport(status: TextView, container: LinearLayout) {
+        if (auth.currentUser?.uid != managerUid) {
+            showLoginScreen("دسترسی مدیر تأیید نشد. دوباره وارد شوید.")
+            return
+        }
+        status.text = "در حال دریافت اطلاعات کارکنان و محاسبه کارکرد..."
+        container.removeAllViews()
+        val zone = TimeZone.getTimeZone("Asia/Tehran")
+        val monthCalendar = java.util.Calendar.getInstance(zone)
+        monthCalendar.set(java.util.Calendar.DAY_OF_MONTH, 1)
+        monthCalendar.set(java.util.Calendar.HOUR_OF_DAY, 0)
+        monthCalendar.set(java.util.Calendar.MINUTE, 0)
+        monthCalendar.set(java.util.Calendar.SECOND, 0)
+        monthCalendar.set(java.util.Calendar.MILLISECOND, 0)
+        val monthStart = monthCalendar.timeInMillis
+        monthCalendar.add(java.util.Calendar.MONTH, 1)
+        val monthEnd = monthCalendar.timeInMillis
+        val monthLabel = SimpleDateFormat("MMMM yyyy", Locale("fa", "IR")).apply {
+            timeZone = zone
+        }.format(Date(monthStart))
+
+        db.collection("employees").get()
+            .addOnSuccessListener { employeeSnapshot ->
+                val employees = employeeSnapshot.documents.filter { it.id != managerUid }
+                if (employees.isEmpty()) {
+                    container.addView(makeMessage("هنوز کارمندی ثبت نشده است."))
+                    status.text = "فهرست کارکنان خالی است."
+                    return@addOnSuccessListener
+                }
+                val requests = employees.map { employee ->
+                    db.collection("attendance").document(employee.id).collection("events")
+                        .whereGreaterThanOrEqualTo("deviceTimestamp", monthStart)
+                        .whereLessThan("deviceTimestamp", monthEnd)
+                        .orderBy("deviceTimestamp", com.google.firebase.firestore.Query.Direction.ASCENDING)
+                        .limit(500)
+                        .get()
+                }
+                com.google.android.gms.tasks.Tasks.whenAllComplete(requests)
+                    .addOnSuccessListener { completed ->
+                        container.removeAllViews()
+                        container.addView(makeMessage("گزارش " + monthLabel + " • محاسبه بر اساس زمان ثبت‌شده دستگاه و منطقه زمانی تهران"))
+                        var employeesWithData = 0
+                        completed.forEachIndexed { index, task ->
+                            val employee = employees[index]
+                            val employeeName = employee.getString("name") ?: "بدون نام"
+                            if (!task.isSuccessful) {
+                                container.addView(makePersonCard(employeeName, "دریافت سوابق این کارمند ناموفق بود.", "خطا", R.drawable.avatar_male, false))
+                                return@forEachIndexed
+                            }
+                            val snapshot = task.result as? com.google.firebase.firestore.QuerySnapshot
+                            val docs = snapshot?.documents.orEmpty()
+                            if (docs.isNotEmpty()) employeesWithData++
+                            val events = docs.mapNotNull { doc ->
+                                val millis = doc.getLong("deviceTimestamp")
+                                    ?: doc.getTimestamp("timestamp")?.toDate()?.time
+                                    ?: return@mapNotNull null
+                                val type = doc.getString("eventType") ?: return@mapNotNull null
+                                if (type != "ورود" && type != "خروج") return@mapNotNull null
+                                Pair(type, millis)
+                            }.sortedBy { it.second }
+                            val byDay = events.groupBy {
+                                SimpleDateFormat("yyyyMMdd", Locale.US).apply { timeZone = zone }.format(Date(it.second))
+                            }.toSortedMap()
+                            var employeeTotalMillis = 0L
+                            val employeeCard = LinearLayout(this@MainActivity).apply {
+                                orientation = LinearLayout.VERTICAL
+                                background = rounded(Color.WHITE, silver)
+                                setPadding(dp(12), dp(10), dp(12), dp(10))
+                            }
+                            employeeCard.addView(makePersonCard(
+                                employeeName,
+                                if (events.isEmpty()) "برای این ماه ترددی ثبت نشده است." else "ریز کارکرد روزانه",
+                                "کارمند",
+                                if (employeeName.startsWith("خانم")) R.drawable.avatar_female else R.drawable.avatar_male,
+                                true
+                            ))
+                            byDay.forEach { (dayKey, dayEvents) ->
+                                var entryTime: Long? = null
+                                var dayMillis = 0L
+                                dayEvents.sortedBy { it.second }.forEach { event ->
+                                    if (event.first == "ورود") {
+                                        if (entryTime == null) entryTime = event.second
+                                    } else {
+                                        val start = entryTime
+                                        if (start != null && event.second > start) {
+                                            dayMillis += event.second - start
+                                            entryTime = null
+                                        }
+                                    }
+                                }
+                                val hasOpenShift = entryTime != null
+                                if (hasOpenShift) {
+                                    val now = System.currentTimeMillis()
+                                    if (now > entryTime!!) dayMillis += now - entryTime!!
+                                }
+                                employeeTotalMillis += dayMillis
+                                val dayDate = try {
+                                    SimpleDateFormat("yyyyMMdd", Locale.US).apply { timeZone = zone }.parse(dayKey)
+                                } catch (_: Exception) { null }
+                                val dayLabel = if (dayDate != null) {
+                                    SimpleDateFormat("EEEE، yyyy/MM/dd", Locale("fa", "IR")).apply { timeZone = zone }.format(dayDate)
+                                } else dayKey
+                                val hours = dayMillis / 3600000L
+                                val minutes = (dayMillis % 3600000L) / 60000L
+                                val openLabel = if (hasOpenShift) " (در حال کار)" else ""
+                                employeeCard.addView(TextView(this@MainActivity).apply {
+                                    text = dayLabel + "    " + persianDigits(hours.toString()) + " ساعت و " +
+                                        persianDigits(minutes.toString()) + " دقیقه" + openLabel
+                                    textSize = 13f
+                                    setTextColor(ink)
+                                    gravity = Gravity.RIGHT
+                                    setPadding(dp(4), dp(7), dp(4), dp(7))
+                                })
+                            }
+                            val totalHours = employeeTotalMillis / 3600000L
+                            val totalMinutes = (employeeTotalMillis % 3600000L) / 60000L
+                            employeeCard.addView(TextView(this@MainActivity).apply {
+                                text = "مجموع کارکرد ماه: " + persianDigits(totalHours.toString()) +
+                                    " ساعت و " + persianDigits(totalMinutes.toString()) + " دقیقه"
+                                textSize = 15f
+                                typeface = Typeface.DEFAULT_BOLD
+                                setTextColor(navy)
+                                gravity = Gravity.RIGHT
+                                setPadding(dp(4), dp(12), dp(4), dp(8))
+                            })
+                            container.addView(employeeCard, LinearLayout.LayoutParams(-1, -2).apply {
+                                bottomMargin = dp(12)
+                            })
+                        }
+                        status.text = "گزارش " + monthLabel + " برای " + persianDigits(employees.size.toString()) +
+                            " کارمند آماده شد؛ " + persianDigits(employeesWithData.toString()) + " نفر دارای تردد ثبت‌شده هستند."
+                    }
+                    .addOnFailureListener { error ->
+                        status.text = "خطا در محاسبه گزارش: " + error.message
+                    }
+            }
+            .addOnFailureListener { error ->
+                status.text = "دریافت فهرست کارکنان ناموفق بود: " + error.message
             }
     }
 
@@ -1691,8 +1867,6 @@ class MainActivity : Activity() {
     private fun renderManagerReports(events: MutableList<AttendanceItem>) {
         val reportsContainer = findManagerContainer("reportsContainer") ?: return
         reportsContainer.removeAllViews()
-        renderMonthlyReport(events)
-
         if (events.isEmpty()) {
             reportsContainer.addView(makeMessage("هنوز هیچ ورود یا خروجی در سرور ثبت نشده است."))
             statusText.text = "فهرست کارکنان بررسی شد؛ هنوز رویدادی ثبت نشده است."
