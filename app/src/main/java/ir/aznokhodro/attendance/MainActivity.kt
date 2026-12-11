@@ -377,7 +377,11 @@ class MainActivity : Activity() {
             }
             background = rounded(Color.WHITE); clipToOutline = true
         }
-        header.addView(avatar, LinearLayout.LayoutParams(dp(58), dp(58)))
+        avatar.background = rounded(Color.WHITE, Color.rgb(95, 139, 190))
+        avatar.setPadding(dp(2), dp(2), dp(2), dp(2))
+        header.addView(avatar, LinearLayout.LayoutParams(dp(60), dp(60)).apply {
+            marginStart = dp(16)
+        })
         content.addView(header, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
         content.addView(TextView(this).apply {
             text = "سلام، $name 👋"; textSize = 21f; typeface = Typeface.DEFAULT_BOLD
@@ -596,13 +600,15 @@ class MainActivity : Activity() {
         })
         hero.addView(heroText, LinearLayout.LayoutParams(0, -2, 1f))
         hero.addView(TextView(this).apply {
-            text = "مدیر\n●"
-            textSize = 17f
+            text = "●  مدیر"
+            textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
             background = rounded(Color.rgb(20, 74, 132), Color.rgb(62, 160, 235))
-            setPadding(dp(15), dp(10), dp(15), dp(10))
+            setPadding(dp(13), dp(9), dp(13), dp(9))
+        }, LinearLayout.LayoutParams(-2, -2).apply {
+            marginStart = dp(16)
         })
         content.addView(hero, LinearLayout.LayoutParams(-1, -2).apply {
             bottomMargin = dp(14)
