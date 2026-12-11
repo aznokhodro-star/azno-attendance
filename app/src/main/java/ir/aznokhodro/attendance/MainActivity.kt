@@ -56,7 +56,18 @@ class MainActivity : Activity() {
     private val managerUid = "eA2D0pm0KYUgBrvNTF9hX3jCn1y2"
     private val latitude = 35.38929732487915
     private val longitude = 51.59456277788627
-    private val radius: Float get() = attendancePrefs.getFloat("geofenceRadius", 100f)
+    private val effectiveLatitude: Double
+        get() = if (attendancePrefs.getBoolean("gpsTestMode", false))
+            java.lang.Double.longBitsToDouble(attendancePrefs.getLong("gpsTestLatitude", java.lang.Double.doubleToRawLongBits(latitude)))
+        else latitude
+    private val effectiveLongitude: Double
+        get() = if (attendancePrefs.getBoolean("gpsTestMode", false))
+            java.lang.Double.longBitsToDouble(attendancePrefs.getLong("gpsTestLongitude", java.lang.Double.doubleToRawLongBits(longitude)))
+        else longitude
+    private val radius: Float
+        get() = if (attendancePrefs.getBoolean("gpsTestMode", false)) 100f
+        else attendancePrefs.getFloat("geofenceRadius", 100f)
+    private var pendingTestLocationPermission = false
 
     private lateinit var root: LinearLayout
     private lateinit var statusText: TextView
@@ -517,7 +528,7 @@ class MainActivity : Activity() {
                         return@addOnSuccessListener
                     }
                     val distance = FloatArray(1)
-                    android.location.Location.distanceBetween(latitude, longitude, location.latitude, location.longitude, distance)
+                    android.location.Location.distanceBetween(effectiveLatitude, effectiveLongitude, location.latitude, location.longitude, distance)
                     val meters = distance[0].toInt()
                     val inside = meters <= radius.toInt()
                     val state = if (inside) "داخل محدوده محل کار هستید" else "خارج از محدوده محل کار هستید"
@@ -774,14 +785,32 @@ class MainActivity : Activity() {
     }
 
     private fun showManagerSettings() {
+        AlertDialog.Builder(this)
+            .setTitle("تنظیمات محدوده محل کار")
+            .setItems(arrayOf(
+                "ثبت موقعیت فعلی به‌عنوان محل آزمایشی (شعاع ۱۰۰ متر)",
+                "بازگشت به مختصات واقعی شرکت",
+                "تنظیم شعاع محدوده واقعی"
+            )) { _, which ->
+                when (which) {
+                    0 -> setTemporaryTestLocation()
+                    1 -> restoreRealWorkplaceLocation()
+                    2 -> showRealGeofenceRadiusDialog()
+                }
+            }
+            .setNegativeButton("بستن", null)
+            .show()
+    }
+
+    private fun showRealGeofenceRadiusDialog() {
         val radiusInput = EditText(this).apply {
             inputType = android.text.InputType.TYPE_CLASS_NUMBER
-            setText(radius.toInt().toString())
+            setText(attendancePrefs.getFloat("geofenceRadius", 100f).toInt().toString())
             hint = "شعاع به متر"
         }
         AlertDialog.Builder(this)
-            .setTitle("تنظیمات محدوده محل کار")
-            .setMessage("مختصات محل کار فعلی ثابت است. شعاع مجاز ثبت ورود و خروج را به متر وارد کنید.")
+            .setTitle("تنظیم شعاع واقعی شرکت")
+            .setMessage("این مقدار فقط برای مختصات واقعی شرکت ذخیره می‌شود؛ حالت آزمایشی همیشه شعاع ۱۰۰ متر دارد.")
             .setView(radiusInput)
             .setNegativeButton("انصراف", null)
             .setPositiveButton("ذخیره") { _, _ ->
@@ -790,10 +819,54 @@ class MainActivity : Activity() {
                     Toast.makeText(this, "شعاع باید بین ۵۰ تا ۱۰۰۰ متر باشد.", Toast.LENGTH_LONG).show()
                 } else {
                     attendancePrefs.edit().putFloat("geofenceRadius", value).apply()
-                    Toast.makeText(this, "شعاع محدوده روی ${value.toInt()} متر ذخیره شد. برای اعمال، محدوده را دوباره فعال کنید.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "شعاع واقعی شرکت روی " + value.toInt() + " متر ذخیره شد.", Toast.LENGTH_LONG).show()
                 }
             }
             .show()
+    }
+
+    private fun setTemporaryTestLocation() {
+        if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            pendingTestLocationPermission = true
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+                101
+            )
+            return
+        }
+        captureTemporaryTestLocation()
+    }
+
+    private fun captureTemporaryTestLocation() {
+        Toast.makeText(this, "در حال دریافت موقعیت فعلی برای آزمایش GPS...", Toast.LENGTH_LONG).show()
+        val tokenSource = CancellationTokenSource()
+        LocationServices.getFusedLocationProviderClient(this)
+            .getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, tokenSource.token)
+            .addOnSuccessListener { location ->
+                if (location == null || !location.latitude.isFinite() || !location.longitude.isFinite() ||
+                    !location.accuracy.isFinite() || location.accuracy > 50f) {
+                    Toast.makeText(this, "موقعیت دقیق دریافت نشد. GPS را روشن کنید و در فضای باز دوباره تلاش کنید.", Toast.LENGTH_LONG).show()
+                    return@addOnSuccessListener
+                }
+                attendancePrefs.edit()
+                    .putBoolean("gpsTestMode", true)
+                    .putLong("gpsTestLatitude", java.lang.Double.doubleToRawLongBits(location.latitude))
+                    .putLong("gpsTestLongitude", java.lang.Double.doubleToRawLongBits(location.longitude))
+                    .putFloat("gpsTestAccuracy", location.accuracy)
+                    .apply()
+                GeofenceRegistration.remove(this)
+                Toast.makeText(this, "موقعیت فعلی به‌عنوان محل آزمایشی ثبت شد؛ شعاع تست ۱۰۰ متر است. اکنون با حساب کارمند محدوده را فعال کنید.", Toast.LENGTH_LONG).show()
+            }
+            .addOnFailureListener { error ->
+                Toast.makeText(this, "دریافت موقعیت ناموفق بود: " + (error.message ?: ""), Toast.LENGTH_LONG).show()
+            }
+    }
+
+    private fun restoreRealWorkplaceLocation() {
+        attendancePrefs.edit().putBoolean("gpsTestMode", false).apply()
+        GeofenceRegistration.remove(this)
+        Toast.makeText(this, "حالت آزمایشی خاموش شد؛ مختصات واقعی شرکت دوباره فعال است. محدوده را دوباره فعال کنید.", Toast.LENGTH_LONG).show()
     }
 
     private fun persianDigits(value: String): String {
@@ -2294,7 +2367,7 @@ class MainActivity : Activity() {
                         }
                         val accuracy = location.accuracy
                         val distance = FloatArray(1)
-                        android.location.Location.distanceBetween(location.latitude, location.longitude, latitude, longitude, distance)
+                        android.location.Location.distanceBetween(location.latitude, location.longitude, effectiveLatitude, effectiveLongitude, distance)
                         if (!accuracy.isFinite() || accuracy > 50f || distance[0] + accuracy > radius) {
                             submitButton.isEnabled = true; submitButton.text = "بررسی موقعیت و ثبت"
                             Toast.makeText(this, "در محل کار قرار بگیرید و سپس ثبت " + eventType + " را بزنید. خارج از محدوده امکان ثبت وجود ندارد.", Toast.LENGTH_LONG).show()
@@ -2400,18 +2473,27 @@ class MainActivity : Activity() {
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 101 && pendingTestLocationPermission) {
+            pendingTestLocationPermission = false
+            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                captureTemporaryTestLocation()
+            } else {
+                Toast.makeText(this, "برای ثبت موقعیت آزمایشی، مجوز مکان‌یابی دقیق لازم است.", Toast.LENGTH_LONG).show()
+            }
+            return
+        }
         if (requestCode == this.requestCode &&
             grantResults.isNotEmpty() &&
             grantResults[0] == PackageManager.PERMISSION_GRANTED
         ) {
             checkPermissionsAndActivate()
-        } else {
+        } else if (requestCode == this.requestCode) {
             statusText.text = "مجوز مکان‌یابی داده نشد."
         }
     }
 
     private fun activateGeofence() {
-        GeofenceRegistration.register(this, latitude, longitude, radius)
+        GeofenceRegistration.register(this, effectiveLatitude, effectiveLongitude, radius)
             .addOnSuccessListener {
                 statusText.text = "محدوده محل کار فعال شد؛ ثبت ورود و خروج خودکار آماده است."
                 Toast.makeText(this, "محدوده حضور و غیاب فعال شد", Toast.LENGTH_LONG).show()
