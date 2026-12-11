@@ -956,8 +956,8 @@ class MainActivity : Activity() {
                     }
                     employeeCard.addView(makePersonCard(
                         name,
-                        (if (active) "فعال" else "غیرفعال") + "  •  " + jobTitle,
-                        "",
+                        jobTitle,
+                        if (active) "فعال" else "غیرفعال",
                         if (isFemale) R.drawable.avatar_female else R.drawable.avatar_male,
                         active
                     ))
