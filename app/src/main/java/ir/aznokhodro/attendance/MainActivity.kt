@@ -632,7 +632,7 @@ class MainActivity : Activity() {
         content.addView(actions3)
 
         managerLeaveButton = managerActionButton("✉ درخواست‌های مرخصی") {
-            findManagerContainer("leaveContainer")?.let { scroll.smoothScrollTo(0, it.top) }
+            showManagerLeaveRequestsScreen()
         }
         managerLeaveButton?.tag = "managerLeaveButton"
         content.addView(managerLeaveButton, LinearLayout.LayoutParams(-1, dp(52)).apply {
@@ -654,13 +654,6 @@ class MainActivity : Activity() {
             tag = "employeesContainer"
         }
         content.addView(employeesContainer)
-
-        content.addView(sectionHeading("درخواست‌های مرخصی"))
-        val leaveContainer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            tag = "leaveContainer"
-        }
-        content.addView(leaveContainer)
 
         statusText = TextView(this).apply {
             text = "در حال دریافت اطلاعات..."
@@ -1283,9 +1276,36 @@ class MainActivity : Activity() {
             }
     }
 
+    private fun showManagerLeaveRequestsScreen() {
+        stopManagerClock()
+        root = makeRoot()
+        root.setPadding(dp(14), dp(14), dp(14), dp(12))
+        root.addView(Button(this).apply {
+            text = "← بازگشت به صفحه مدیر"
+            styleButton(this, false)
+            setOnClickListener { showManagerDashboard() }
+        }, LinearLayout.LayoutParams(-1, dp(50)).apply { bottomMargin = dp(12) })
+        root.addView(sectionHeading("درخواست‌های مرخصی کارکنان"))
+        val scroll = ScrollView(this)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            tag = "leaveScreenContent"
+            layoutDirection = android.view.View.LAYOUT_DIRECTION_RTL
+        }
+        val leaveContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            tag = "leaveContainer"
+        }
+        content.addView(leaveContainer)
+        scroll.addView(content)
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        setContentView(root)
+        loadManagerLeaveRequests()
+    }
+
     private fun loadManagerLeaveRequests() {
-        val container = findManagerContainer("leaveContainer") ?: return
-        container.removeAllViews()
+        val container = findManagerContainer("leaveContainer")
+        container?.removeAllViews()
         db.collection("leaveRequests").get()
             .addOnSuccessListener { snapshot ->
                 val docs = snapshot.documents.sortedByDescending {
@@ -1299,6 +1319,7 @@ class MainActivity : Activity() {
                 } else {
                     "✉ درخواست‌های مرخصی"
                 }
+                if (container == null) return@addOnSuccessListener
                 if (docs.isEmpty()) {
                     container.addView(makeMessage("درخواستی برای مرخصی ثبت نشده است."))
                     return@addOnSuccessListener
