@@ -1570,8 +1570,9 @@ class MainActivity : Activity() {
             val isFemale = event.employeeName.startsWith("خانم")
             reportsContainer.addView(makePersonCard(
                 event.employeeName,
-                event.displayTime + " • " + if (event.source == "MANUAL") "ثبت دستی" else "ثبت خودکار GPS" +
-                    if (event.reason.isNotBlank()) " • علت: ${event.reason}" else "",
+                event.displayTime + " • " +
+                    (if (event.source == "MANUAL") "ثبت دستی" else "ثبت خودکار GPS") +
+                    (if (event.reason.isNotBlank()) " • علت: ${event.reason}" else ""),
                 typeLabel,
                 if (isFemale) R.drawable.avatar_female else R.drawable.avatar_male,
                 typeLabel == "ورود"
@@ -1740,10 +1741,13 @@ class MainActivity : Activity() {
                     "timestamp" to com.google.firebase.firestore.FieldValue.serverTimestamp()
                 )
 
+                val localEvents = "${eventType} | ${deviceTime} | ${employeeName} | ثبت دستی\n" +
+                    (attendancePrefs.getString("events", "") ?: "")
                 val saved = attendancePrefs.edit()
                     .putString("workplaceState", targetState)
                     .putString("lastTransitionType", eventType)
                     .putLong("lastTransitionAt", now)
+                    .putString("events", localEvents.take(4000))
                     .commit()
                 if (!saved) {
                     Toast.makeText(this, "ذخیره محلی انجام نشد؛ دوباره تلاش کنید.", Toast.LENGTH_LONG).show()
