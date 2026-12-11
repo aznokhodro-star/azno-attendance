@@ -1588,137 +1588,249 @@ class MainActivity : Activity() {
         status.text = "در حال دریافت اطلاعات کارکنان و محاسبه کارکرد..."
         container.removeAllViews()
         val zone = TimeZone.getTimeZone("Asia/Tehran")
-        val monthCalendar = java.util.Calendar.getInstance(zone)
-        monthCalendar.set(java.util.Calendar.DAY_OF_MONTH, 1)
-        monthCalendar.set(java.util.Calendar.HOUR_OF_DAY, 0)
-        monthCalendar.set(java.util.Calendar.MINUTE, 0)
-        monthCalendar.set(java.util.Calendar.SECOND, 0)
-        monthCalendar.set(java.util.Calendar.MILLISECOND, 0)
-        val monthStart = monthCalendar.timeInMillis
-        monthCalendar.add(java.util.Calendar.MONTH, 1)
-        val monthEnd = monthCalendar.timeInMillis
-        val monthLabel = SimpleDateFormat("MMMM yyyy", Locale("fa", "IR")).apply {
-            timeZone = zone
-        }.format(Date(monthStart))
+        val monthCal = java.util.Calendar.getInstance(zone)
+        monthCal.set(java.util.Calendar.DAY_OF_MONTH, 1)
+        monthCal.set(java.util.Calendar.HOUR_OF_DAY, 0)
+        monthCal.set(java.util.Calendar.MINUTE, 0)
+        monthCal.set(java.util.Calendar.SECOND, 0)
+        monthCal.set(java.util.Calendar.MILLISECOND, 0)
+        val monthStart = monthCal.timeInMillis
+        monthCal.add(java.util.Calendar.MONTH, 1)
+        val monthEnd = monthCal.timeInMillis
+        val monthLabel = SimpleDateFormat("MMMM yyyy", Locale("fa", "IR")).apply { timeZone = zone }.format(Date(monthStart))
 
-        db.collection("employees").get()
-            .addOnSuccessListener { employeeSnapshot ->
-                val employees = employeeSnapshot.documents.filter { it.id != managerUid }
-                if (employees.isEmpty()) {
-                    container.addView(makeMessage("هنوز کارمندی ثبت نشده است."))
-                    status.text = "فهرست کارکنان خالی است."
-                    return@addOnSuccessListener
-                }
-                val requests = employees.map { employee ->
-                    db.collection("attendance").document(employee.id).collection("events")
-                        .whereGreaterThanOrEqualTo("deviceTimestamp", monthStart)
-                        .whereLessThan("deviceTimestamp", monthEnd)
-                        .orderBy("deviceTimestamp", com.google.firebase.firestore.Query.Direction.ASCENDING)
-                        .limit(500)
-                        .get()
-                }
-                com.google.android.gms.tasks.Tasks.whenAllComplete(requests)
-                    .addOnSuccessListener { completed ->
-                        container.removeAllViews()
-                        container.addView(makeMessage("گزارش " + monthLabel + " • محاسبه بر اساس زمان ثبت‌شده دستگاه و منطقه زمانی تهران"))
-                        var employeesWithData = 0
-                        completed.forEachIndexed { index, task ->
-                            val employee = employees[index]
-                            val employeeName = employee.getString("name") ?: "بدون نام"
-                            if (!task.isSuccessful) {
-                                container.addView(makePersonCard(employeeName, "دریافت سوابق این کارمند ناموفق بود.", "خطا", R.drawable.avatar_male, false))
-                                return@forEachIndexed
-                            }
-                            val snapshot = task.result as? com.google.firebase.firestore.QuerySnapshot
-                            val docs = snapshot?.documents.orEmpty()
-                            if (docs.isNotEmpty()) employeesWithData++
-                            val events = docs.mapNotNull { doc ->
-                                val millis = doc.getLong("deviceTimestamp")
-                                    ?: doc.getTimestamp("timestamp")?.toDate()?.time
-                                    ?: return@mapNotNull null
-                                val type = doc.getString("eventType") ?: return@mapNotNull null
-                                if (type != "ورود" && type != "خروج") return@mapNotNull null
-                                Pair(type, millis)
-                            }.sortedBy { it.second }
-                            val byDay = events.groupBy {
-                                SimpleDateFormat("yyyyMMdd", Locale.US).apply { timeZone = zone }.format(Date(it.second))
-                            }.toSortedMap()
-                            var employeeTotalMillis = 0L
-                            val employeeCard = LinearLayout(this@MainActivity).apply {
-                                orientation = LinearLayout.VERTICAL
-                                background = rounded(Color.WHITE, silver)
-                                setPadding(dp(12), dp(10), dp(12), dp(10))
-                            }
-                            employeeCard.addView(makePersonCard(
-                                employeeName,
-                                if (events.isEmpty()) "برای این ماه ترددی ثبت نشده است." else "ریز کارکرد روزانه",
-                                "کارمند",
-                                if (employeeName.startsWith("خانم")) R.drawable.avatar_female else R.drawable.avatar_male,
-                                true
-                            ))
-                            byDay.forEach { (dayKey, dayEvents) ->
-                                var entryTime: Long? = null
-                                var dayMillis = 0L
-                                dayEvents.sortedBy { it.second }.forEach { event ->
-                                    if (event.first == "ورود") {
-                                        if (entryTime == null) entryTime = event.second
-                                    } else {
-                                        val start = entryTime
-                                        if (start != null && event.second > start) {
-                                            dayMillis += event.second - start
-                                            entryTime = null
-                                        }
+        db.collection("employees").get().addOnSuccessListener { employeeSnapshot ->
+            val employees = employeeSnapshot.documents.filter { it.id != managerUid }
+            if (employees.isEmpty()) {
+                container.addView(makeMessage("هنوز کارمندی ثبت نشده است."))
+                status.text = "فهرست کارکنان خالی است."
+                return@addOnSuccessListener
+            }
+            val requests = mutableListOf<com.google.android.gms.tasks.Task<com.google.firebase.firestore.QuerySnapshot>>()
+            employees.forEach { employee ->
+                requests.add(db.collection("attendance").document(employee.id).collection("events")
+                    .whereGreaterThanOrEqualTo("deviceTimestamp", monthStart)
+                    .whereLessThan("deviceTimestamp", monthEnd)
+                    .orderBy("deviceTimestamp", com.google.firebase.firestore.Query.Direction.ASCENDING)
+                    .limit(500).get())
+                requests.add(db.collection("attendanceDayStatus").whereEqualTo("employeeId", employee.id).get())
+            }
+            com.google.android.gms.tasks.Tasks.whenAllComplete(requests).addOnSuccessListener { completed ->
+                container.removeAllViews()
+                container.addView(makeMessage("گزارش " + monthLabel + " • ساعت کاری ۰۸:۳۰ تا ۱۹:۰۰ • جمعه‌ها تعطیل • ساعت تهران"))
+                val todayCal = java.util.Calendar.getInstance(zone)
+                todayCal.set(java.util.Calendar.HOUR_OF_DAY, 0)
+                todayCal.set(java.util.Calendar.MINUTE, 0)
+                todayCal.set(java.util.Calendar.SECOND, 0)
+                todayCal.set(java.util.Calendar.MILLISECOND, 0)
+                val todayStart = todayCal.timeInMillis
+                val now = System.currentTimeMillis()
+                val keyFormat = SimpleDateFormat("yyyyMMdd", Locale.US).apply { timeZone = zone }
+                val labelFormat = SimpleDateFormat("EEEE، yyyy/MM/dd", Locale("fa", "IR")).apply { timeZone = zone }
+                var allPresent = 0
+                var allPotential = 0
+                var allConfirmed = 0
+                var allLeave = 0
+                var allMission = 0
+
+                employees.forEachIndexed { index, employee ->
+                    val employeeName = employee.getString("name") ?: "بدون نام"
+                    val eventTask = completed[index * 2]
+                    val statusTask = completed[index * 2 + 1]
+                    if (!eventTask.isSuccessful) {
+                        container.addView(makePersonCard(employeeName, "دریافت سوابق تردد ناموفق بود.", "خطا", R.drawable.avatar_male, false))
+                        return@forEachIndexed
+                    }
+                    val docs = (eventTask.result as? com.google.firebase.firestore.QuerySnapshot)?.documents.orEmpty()
+                    val events = docs.mapNotNull { doc ->
+                        val time = doc.getLong("deviceTimestamp") ?: doc.getTimestamp("timestamp")?.toDate()?.time ?: return@mapNotNull null
+                        val type = doc.getString("eventType") ?: return@mapNotNull null
+                        if (type == "ورود" || type == "خروج") Pair(type, time) else null
+                    }.sortedBy { it.second }
+                    val savedStatuses = if (statusTask.isSuccessful) {
+                        (statusTask.result as? com.google.firebase.firestore.QuerySnapshot)?.documents.orEmpty()
+                            .mapNotNull { doc ->
+                                val key = doc.getString("dayKey")
+                                val value = doc.getString("status")
+                                if (key.isNullOrBlank() || value.isNullOrBlank()) null else key to value
+                            }.toMap()
+                    } else emptyMap()
+                    val byDay = events.groupBy { keyFormat.format(Date(it.second)) }
+                    val card = LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        background = rounded(Color.WHITE, silver)
+                        setPadding(dp(12), dp(10), dp(12), dp(10))
+                    }
+                    card.addView(makePersonCard(employeeName, "ریز کارکرد روزانه و تعیین وضعیت غیبت", "گزارش ماه جاری",
+                        if (employeeName.startsWith("خانم")) R.drawable.avatar_female else R.drawable.avatar_male, true))
+                    var totalMillis = 0L
+                    var present = 0
+                    var potential = 0
+                    var confirmed = 0
+                    var leave = 0
+                    var mission = 0
+                    val dayCal = java.util.Calendar.getInstance(zone).apply { timeInMillis = monthStart }
+                    while (dayCal.timeInMillis <= todayStart && dayCal.timeInMillis < monthEnd) {
+                        val dayStart = dayCal.timeInMillis
+                        val dayKey = keyFormat.format(Date(dayStart))
+                        if (dayCal.get(java.util.Calendar.DAY_OF_WEEK) == java.util.Calendar.FRIDAY) {
+                            card.addView(TextView(this@MainActivity).apply {
+                                text = labelFormat.format(Date(dayStart)) + "    تعطیل هفتگی"
+                                textSize = 12f; setTextColor(Color.GRAY); gravity = Gravity.RIGHT
+                                setPadding(dp(4), dp(7), dp(4), dp(7))
+                            })
+                        } else {
+                            val dayEvents = byDay[dayKey].orEmpty()
+                            var entry: Long? = null
+                            var worked = 0L
+                            dayEvents.forEach { event ->
+                                if (event.first == "ورود") {
+                                    if (entry == null) entry = event.second
+                                } else {
+                                    val startTime = entry
+                                    if (startTime != null && event.second > startTime) {
+                                        worked += event.second - startTime
+                                        entry = null
                                     }
                                 }
-                                val hasOpenShift = entryTime != null
-                                if (hasOpenShift) {
-                                    val now = System.currentTimeMillis()
-                                    if (now > entryTime!!) dayMillis += now - entryTime!!
-                                }
-                                employeeTotalMillis += dayMillis
-                                val dayDate = try {
-                                    SimpleDateFormat("yyyyMMdd", Locale.US).apply { timeZone = zone }.parse(dayKey)
-                                } catch (_: Exception) { null }
-                                val dayLabel = if (dayDate != null) {
-                                    SimpleDateFormat("EEEE، yyyy/MM/dd", Locale("fa", "IR")).apply { timeZone = zone }.format(dayDate)
-                                } else dayKey
-                                val hours = dayMillis / 3600000L
-                                val minutes = (dayMillis % 3600000L) / 60000L
-                                val openLabel = if (hasOpenShift) " (در حال کار)" else ""
-                                employeeCard.addView(TextView(this@MainActivity).apply {
-                                    text = dayLabel + "    " + persianDigits(hours.toString()) + " ساعت و " +
-                                        persianDigits(minutes.toString()) + " دقیقه" + openLabel
-                                    textSize = 13f
-                                    setTextColor(ink)
-                                    gravity = Gravity.RIGHT
-                                    setPadding(dp(4), dp(7), dp(4), dp(7))
-                                })
                             }
-                            val totalHours = employeeTotalMillis / 3600000L
-                            val totalMinutes = (employeeTotalMillis % 3600000L) / 60000L
-                            employeeCard.addView(TextView(this@MainActivity).apply {
-                                text = "مجموع کارکرد ماه: " + persianDigits(totalHours.toString()) +
-                                    " ساعت و " + persianDigits(totalMinutes.toString()) + " دقیقه"
-                                textSize = 15f
-                                typeface = Typeface.DEFAULT_BOLD
-                                setTextColor(navy)
-                                gravity = Gravity.RIGHT
-                                setPadding(dp(4), dp(12), dp(4), dp(8))
-                            })
-                            container.addView(employeeCard, LinearLayout.LayoutParams(-1, -2).apply {
-                                bottomMargin = dp(12)
-                            })
+                            val hasEntry = dayEvents.any { it.first == "ورود" }
+                            if (entry != null) {
+                                val endOfWork = java.util.Calendar.getInstance(zone).apply {
+                                    timeInMillis = dayStart
+                                    set(java.util.Calendar.HOUR_OF_DAY, 19); set(java.util.Calendar.MINUTE, 0)
+                                    set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+                                }.timeInMillis
+                                val until = minOf(now, endOfWork)
+                                if (until > entry!!) worked += until - entry!!
+                            }
+                            totalMillis += worked
+                            val saved = savedStatuses[dayKey]
+                            val isToday = dayStart == todayStart
+                            val endOfWork = java.util.Calendar.getInstance(zone).apply {
+                                timeInMillis = dayStart
+                                set(java.util.Calendar.HOUR_OF_DAY, 19); set(java.util.Calendar.MINUTE, 0)
+                                set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+                            }.timeInMillis
+                            val label = saved ?: when {
+                                hasEntry -> if (entry != null) "حضور (در حال کار)" else "حضور"
+                                !isToday || now >= endOfWork -> "غیبت احتمالی"
+                                else -> "در انتظار پایان ساعت کاری"
+                            }
+                            when (saved) {
+                                "غیبت غیرموجه" -> { confirmed++; allConfirmed++ }
+                                "غیبت موجه" -> { confirmed++; allConfirmed++ }
+                                "مرخصی" -> { leave++; allLeave++ }
+                                "مأموریت" -> { mission++; allMission++ }
+                                null -> if (hasEntry) { present++; allPresent++ }
+                                    else if (!isToday || now >= endOfWork) { potential++; allPotential++ }
+                            }
+                            val row = LinearLayout(this@MainActivity).apply {
+                                orientation = LinearLayout.HORIZONTAL
+                                gravity = Gravity.CENTER_VERTICAL
+                                layoutDirection = android.view.View.LAYOUT_DIRECTION_RTL
+                            }
+                            val hours = worked / 3600000L
+                            val minutes = (worked % 3600000L) / 60000L
+                            row.addView(TextView(this@MainActivity).apply {
+                                text = labelFormat.format(Date(dayStart)) + "\n" +
+                                    persianDigits(hours.toString()) + " ساعت و " + persianDigits(minutes.toString()) +
+                                    " دقیقه • " + label
+                                textSize = 12f
+                                setTextColor(when {
+                                    label.contains("غیبت") -> Color.rgb(190, 48, 61)
+                                    label == "مرخصی" -> Color.rgb(190, 125, 20)
+                                    label == "مأموریت" -> Color.rgb(25, 105, 150)
+                                    label.contains("حضور") -> Color.rgb(17, 139, 96)
+                                    else -> ink
+                                })
+                                gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+                                setPadding(dp(4), dp(6), dp(4), dp(6))
+                            }, LinearLayout.LayoutParams(0, -2, 1f))
+                            row.addView(Button(this@MainActivity).apply {
+                                text = if (saved == null) "تعیین وضعیت" else "ویرایش"
+                                styleButton(this, saved == null); textSize = 10f
+                                setPadding(dp(4), dp(2), dp(4), dp(2))
+                                setOnClickListener {
+                                    showAttendanceDayStatusDialog(employee.id, employeeName, dayKey, saved) {
+                                        loadMonthlyWorkReport(status, container)
+                                    }
+                                }
+                            }, LinearLayout.LayoutParams(dp(94), dp(42)).apply { marginStart = dp(5) })
+                            card.addView(row)
                         }
-                        status.text = "گزارش " + monthLabel + " برای " + persianDigits(employees.size.toString()) +
-                            " کارمند آماده شد؛ " + persianDigits(employeesWithData.toString()) + " نفر دارای تردد ثبت‌شده هستند."
+                        dayCal.add(java.util.Calendar.DAY_OF_MONTH, 1)
                     }
-                    .addOnFailureListener { error ->
-                        status.text = "خطا در محاسبه گزارش: " + error.message
+                    val hours = totalMillis / 3600000L
+                    val minutes = (totalMillis % 3600000L) / 60000L
+                    card.addView(TextView(this@MainActivity).apply {
+                        text = "حضور " + persianDigits(present.toString()) +
+                            " روز | غیبت احتمالی " + persianDigits(potential.toString()) +
+                            " | غیبت قطعی/موجه " + persianDigits(confirmed.toString()) +
+                            " | مرخصی " + persianDigits(leave.toString()) +
+                            " | مأموریت " + persianDigits(mission.toString()) +
+                            "\nمجموع کارکرد: " + persianDigits(hours.toString()) + " ساعت و " +
+                            persianDigits(minutes.toString()) + " دقیقه"
+                        textSize = 13f; typeface = Typeface.DEFAULT_BOLD; setTextColor(navy)
+                        gravity = Gravity.RIGHT; setPadding(dp(4), dp(12), dp(4), dp(8))
+                    })
+                    container.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+                }
+                status.text = "گزارش آماده شد • حضور " + persianDigits(allPresent.toString()) +
+                    " روز • غیبت احتمالی " + persianDigits(allPotential.toString()) +
+                    " • غیبت قطعی/موجه " + persianDigits(allConfirmed.toString()) +
+                    " • مرخصی " + persianDigits(allLeave.toString()) +
+                    " • مأموریت " + persianDigits(allMission.toString())
+            }.addOnFailureListener { error ->
+                status.text = "خطا در محاسبه گزارش: " + error.message
+            }
+        }.addOnFailureListener { error ->
+            status.text = "دریافت فهرست کارکنان ناموفق بود: " + error.message
+        }
+    }
+
+    private fun showAttendanceDayStatusDialog(
+        employeeId: String,
+        employeeName: String,
+        dayKey: String,
+        currentStatus: String?,
+        onSaved: () -> Unit
+    ) {
+        if (auth.currentUser?.uid != managerUid) {
+            Toast.makeText(this, "فقط مدیر می‌تواند وضعیت روزانه را تغییر دهد.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val options = arrayOf("غیبت غیرموجه", "غیبت موجه", "مرخصی", "مأموریت", "حذف تعیین وضعیت")
+        AlertDialog.Builder(this)
+            .setTitle("تعیین وضعیت روز • " + employeeName)
+            .setMessage("تاریخ: " + persianDigits(dayKey) + "\nوضعیت فعلی: " + (currentStatus ?: "تعیین‌نشده"))
+            .setItems(options) { _, which ->
+                val ref = db.collection("attendanceDayStatus").document(employeeId + "_" + dayKey)
+                if (which == 4) {
+                    ref.delete().addOnSuccessListener {
+                        Toast.makeText(this, "تعیین وضعیت حذف شد.", Toast.LENGTH_SHORT).show()
+                        onSaved()
+                    }.addOnFailureListener { error ->
+                        Toast.makeText(this, "حذف وضعیت ناموفق بود: " + error.message, Toast.LENGTH_LONG).show()
                     }
+                } else {
+                    ref.set(mapOf(
+                        "employeeId" to employeeId,
+                        "employeeName" to employeeName,
+                        "dayKey" to dayKey,
+                        "status" to options[which],
+                        "managerUid" to managerUid,
+                        "updatedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()
+                    )).addOnSuccessListener {
+                        Toast.makeText(this, "وضعیت روز ذخیره شد.", Toast.LENGTH_SHORT).show()
+                        onSaved()
+                    }.addOnFailureListener { error ->
+                        Toast.makeText(this, "ذخیره وضعیت ناموفق بود: " + error.message, Toast.LENGTH_LONG).show()
+                    }
+                }
             }
-            .addOnFailureListener { error ->
-                status.text = "دریافت فهرست کارکنان ناموفق بود: " + error.message
-            }
+            .setNegativeButton("انصراف", null)
+            .show()
     }
 
     private fun showAttendanceHistoryScreen() {
