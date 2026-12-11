@@ -261,7 +261,11 @@ class MainActivity : Activity() {
                 }
 
                 if (user.uid == managerUid) {
-                    attendancePrefs.edit().remove("userId").remove("employeeName").apply()
+                    GeofenceRegistration.remove(this)
+                    attendancePrefs.edit()
+                        .remove("userId").remove("employeeName")
+                        .remove("workplaceState")
+                        .apply()
                     showManagerDashboard()
                     return@addOnSuccessListener
                 }
@@ -1650,8 +1654,15 @@ class MainActivity : Activity() {
 
     private fun logout() {
         stopManagerClock()
+        GeofenceRegistration.remove(this)
+        attendancePrefs.edit()
+            .remove("userId")
+            .remove("employeeName")
+            .remove("lastTransitionType")
+            .remove("lastTransitionAt")
+            .remove("workplaceState")
+            .apply()
         auth.signOut()
-        attendancePrefs.edit().remove("userId").remove("employeeName").apply()
         showLoginScreen("از حساب خارج شدید.")
     }
 
@@ -1712,43 +1723,14 @@ class MainActivity : Activity() {
     }
 
     private fun activateGeofence() {
-        val geofence = Geofence.Builder()
-            .setRequestId("azno_workplace")
-            .setCircularRegion(latitude, longitude, radius)
-            .setExpirationDuration(Geofence.NEVER_EXPIRE)
-            .setTransitionTypes(
-                Geofence.GEOFENCE_TRANSITION_ENTER or
-                    Geofence.GEOFENCE_TRANSITION_EXIT
-            )
-            .setNotificationResponsiveness(10000)
-            .build()
-
-        val request = GeofencingRequest.Builder()
-            .setInitialTrigger(GeofencingRequest.INITIAL_TRIGGER_ENTER)
-            .addGeofence(geofence)
-            .build()
-
-        val intent = Intent(this, GeofenceReceiver::class.java)
-        val pendingIntent = PendingIntent.getBroadcast(
-            this,
-            200,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
-        )
-
-        try {
-            LocationServices.getGeofencingClient(this)
-                .addGeofences(request, pendingIntent)
-                .addOnSuccessListener {
-                    statusText.text = "محدوده محل کار با شعاع ۱۰۰ متر فعال شد."
-                    Toast.makeText(this, "محدوده فعال شد", Toast.LENGTH_LONG).show()
-                }
-                .addOnFailureListener { error ->
-                    statusText.text = "فعال‌سازی ناموفق بود: ${error.message}"
-                }
-        } catch (e: SecurityException) {
-            statusText.text = "مجوز مکان‌یابی کافی نیست."
-        }
+        GeofenceRegistration.register(this, latitude, longitude, radius)
+            .addOnSuccessListener {
+                statusText.text = "محدوده محل کار فعال شد؛ ثبت ورود و خروج خودکار آماده است."
+                Toast.makeText(this, "محدوده حضور و غیاب فعال شد", Toast.LENGTH_LONG).show()
+            }
+            .addOnFailureListener { error ->
+                statusText.text = "فعال‌سازی ناموفق بود: ${error.message}"
+            }
     }
 
     private fun refreshHistory() {
