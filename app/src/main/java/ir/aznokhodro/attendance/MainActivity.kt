@@ -1570,7 +1570,8 @@ class MainActivity : Activity() {
         val searchInput = EditText(this).apply {
             hint = "جست‌وجو بر اساس نام کارمند، ورود یا خروج..."
             textSize = 14f
-            singleLine = true
+            maxLines = 1
+            setSingleLine(true)
         }
         styleInput(searchInput)
         root.addView(searchInput, LinearLayout.LayoutParams(-1, dp(54)).apply { bottomMargin = dp(8) })
