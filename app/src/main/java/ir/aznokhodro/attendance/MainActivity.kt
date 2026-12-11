@@ -322,6 +322,7 @@ class MainActivity : Activity() {
                         attendancePrefs.edit()
                             .putString("userId", user.uid)
                             .putString("employeeName", name)
+                            .putString("employeePhotoBase64", document.getString("photoBase64") ?: "")
                             .apply()
                         showEmployeeDashboard(name)
                     }
@@ -366,6 +367,14 @@ class MainActivity : Activity() {
         val avatar = ImageView(this).apply {
             setImageResource(if (name.startsWith("خانم")) R.drawable.avatar_female else R.drawable.avatar_male)
             scaleType = ImageView.ScaleType.CENTER_CROP
+            attendancePrefs.getString("employeePhotoBase64", null)?.takeIf { it.isNotBlank() }?.let { encoded ->
+                try {
+                    val bytes = Base64.decode(encoded, Base64.DEFAULT)
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { setImageBitmap(it) }
+                } catch (_: Exception) {
+                    setImageResource(if (name.startsWith("خانم")) R.drawable.avatar_female else R.drawable.avatar_male)
+                }
+            }
             background = rounded(Color.WHITE); clipToOutline = true
         }
         header.addView(avatar, LinearLayout.LayoutParams(dp(58), dp(58)))
