@@ -1095,22 +1095,43 @@ class MainActivity : Activity() {
                     Toast.makeText(this, "تاریخ شروع، پایان و علت را کامل کنید.", Toast.LENGTH_LONG).show()
                     return@setOnClickListener
                 }
-                val data = mapOf(
-                    "employeeId" to uid,
-                    "employeeName" to employeeName,
-                    "startDate" to start.text.toString().trim(),
-                    "endDate" to end.text.toString().trim(),
-                    "reason" to reason.text.toString().trim(),
-                    "status" to "در انتظار بررسی",
-                    "createdAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()
-                )
-                db.collection("leaveRequests").add(data)
-                    .addOnSuccessListener {
-                        Toast.makeText(this, "درخواست مرخصی برای مدیر ارسال شد.", Toast.LENGTH_LONG).show()
-                        dialog.dismiss()
+                val startDate = start.text.toString().trim()
+                val endDate = end.text.toString().trim()
+                val reasonText = reason.text.toString().trim()
+                val requests = db.collection("leaveRequests")
+                requests.whereEqualTo("employeeId", uid)
+                    .whereEqualTo("startDate", startDate)
+                    .whereEqualTo("endDate", endDate)
+                    .whereEqualTo("reason", reasonText)
+                    .get()
+                    .addOnSuccessListener { existing ->
+                        val activeDuplicate = existing.documents.any {
+                            (it.getString("status") ?: "در انتظار بررسی") != "رد شد"
+                        }
+                        if (activeDuplicate) {
+                            Toast.makeText(this, "این درخواست قبلاً ثبت شده و هنوز رد نشده است.", Toast.LENGTH_LONG).show()
+                            return@addOnSuccessListener
+                        }
+                        val data = mapOf(
+                            "employeeId" to uid,
+                            "employeeName" to employeeName,
+                            "startDate" to startDate,
+                            "endDate" to endDate,
+                            "reason" to reasonText,
+                            "status" to "در انتظار بررسی",
+                            "createdAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()
+                        )
+                        requests.add(data)
+                            .addOnSuccessListener {
+                                Toast.makeText(this, "درخواست مرخصی برای مدیر ارسال شد.", Toast.LENGTH_LONG).show()
+                                dialog.dismiss()
+                            }
+                            .addOnFailureListener { e ->
+                                Toast.makeText(this, "ثبت درخواست ناموفق بود: " + e.message, Toast.LENGTH_LONG).show()
+                            }
                     }
                     .addOnFailureListener { e ->
-                        Toast.makeText(this, "ثبت درخواست ناموفق بود: " + e.message, Toast.LENGTH_LONG).show()
+                        Toast.makeText(this, "بررسی درخواست قبلی ناموفق بود: " + e.message, Toast.LENGTH_LONG).show()
                     }
             }
         }
@@ -1309,17 +1330,23 @@ class MainActivity : Activity() {
         container?.removeAllViews()
         db.collection("leaveRequests").get()
             .addOnSuccessListener { snapshot ->
-                // Hide duplicate submissions with the same employee, dates and reason.
-                // Keep the newest record so the latest manager decision is displayed.
-                val docs = snapshot.documents.sortedByDescending {
-                    it.getTimestamp("createdAt")?.toDate()?.time ?: 0L
-                }.distinctBy { doc ->
-                    listOf(
-                        doc.getString("employeeId") ?: doc.getString("employeeName").orEmpty(),
-                        doc.getString("startDate").orEmpty(),
-                        doc.getString("endDate").orEmpty(),
-                        doc.getString("reason").orEmpty()
-                    ).joinToString("|")
+                // Remove exact historical duplicates, keeping the newest record in each group.
+                val grouped = snapshot.documents
+                    .sortedByDescending { it.getTimestamp("createdAt")?.toDate()?.time ?: 0L }
+                    .groupBy { doc ->
+                        listOf(
+                            doc.getString("employeeId") ?: doc.getString("employeeName").orEmpty(),
+                            doc.getString("startDate").orEmpty(),
+                            doc.getString("endDate").orEmpty(),
+                            doc.getString("reason").orEmpty()
+                        ).joinToString("|")
+                    }
+                val docs = grouped.values.mapNotNull { group -> group.firstOrNull() }
+                val duplicateDocs = grouped.values.flatMap { group -> group.drop(1) }
+                duplicateDocs.chunked(450).forEach { chunk ->
+                    val batch = db.batch()
+                    chunk.forEach { duplicate -> batch.delete(duplicate.reference) }
+                    batch.commit()
                 }
                 val pendingCount = docs.count {
                     (it.getString("status") ?: "در انتظار بررسی") == "در انتظار بررسی"
