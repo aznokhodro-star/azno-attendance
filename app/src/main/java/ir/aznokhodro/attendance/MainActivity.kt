@@ -394,6 +394,22 @@ class MainActivity : Activity() {
             setOnClickListener { checkPermissionsAndActivate() }
         }, LinearLayout.LayoutParams(-1, dp(54)).apply { bottomMargin = dp(12) })
 
+        val manualAttendanceRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = android.view.View.LAYOUT_DIRECTION_RTL
+        }
+        manualAttendanceRow.addView(Button(this).apply {
+            text = "ثبت دستی ورود"; styleButton(this, false)
+            setOnClickListener { showManualAttendanceDialog("ورود") }
+        }, LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginEnd = dp(4) })
+        manualAttendanceRow.addView(Button(this).apply {
+            text = "ثبت دستی خروج"; styleButton(this, false)
+            setOnClickListener { showManualAttendanceDialog("خروج") }
+        }, LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginStart = dp(4) })
+        content.addView(manualAttendanceRow, LinearLayout.LayoutParams(-1, -2).apply {
+            bottomMargin = dp(12)
+        })
+
         val todayCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; background = rounded(Color.WHITE, silver)
             setPadding(dp(14), dp(12), dp(14), dp(12))
@@ -1650,6 +1666,85 @@ class MainActivity : Activity() {
             params.bottomMargin = dp(10)
             layoutParams = params
         }
+    }
+
+    private fun showManualAttendanceDialog(eventType: String) {
+        val userId = attendancePrefs.getString("userId", null)
+        if (userId.isNullOrBlank()) {
+            Toast.makeText(this, "ابتدا وارد حساب کارمندی شوید.", Toast.LENGTH_LONG).show()
+            return
+        }
+
+        val targetState = if (eventType == "ورود") "inside" else "outside"
+        if (attendancePrefs.getString("workplaceState", null) == targetState) {
+            Toast.makeText(this, "وضعیت فعلی شما قبلاً «$eventType» ثبت شده است.", Toast.LENGTH_LONG).show()
+            return
+        }
+
+        val reasonInput = EditText(this).apply {
+            hint = "علت ثبت دستی (اجباری)"
+            minLines = 2
+            gravity = Gravity.TOP or Gravity.RIGHT
+        }
+        styleInput(reasonInput)
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("ثبت دستی $eventType")
+            .setMessage("این رویداد با برچسب «ثبت دستی» در گزارش مدیر نمایش داده می‌شود.")
+            .setView(reasonInput)
+            .setNegativeButton("انصراف", null)
+            .setPositiveButton("ثبت", null)
+            .create()
+
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val reason = reasonInput.text.toString().trim()
+                if (reason.isBlank()) {
+                    reasonInput.error = "علت ثبت دستی را وارد کنید."
+                    return@setOnClickListener
+                }
+
+                val now = System.currentTimeMillis()
+                val employeeName = attendancePrefs.getString("employeeName", "کارمند") ?: "کارمند"
+                val eventId = java.util.UUID.randomUUID().toString()
+                val deviceTime = SimpleDateFormat(
+                    "yyyy/MM/dd - HH:mm:ss", Locale("fa", "IR")
+                ).format(Date(now))
+                val record = hashMapOf(
+                    "eventId" to eventId,
+                    "userId" to userId,
+                    "employeeName" to employeeName,
+                    "eventType" to eventType,
+                    "source" to "MANUAL",
+                    "reason" to reason,
+                    "deviceTime" to deviceTime,
+                    "deviceTimestamp" to now,
+                    "timestamp" to com.google.firebase.firestore.FieldValue.serverTimestamp()
+                )
+
+                val saved = attendancePrefs.edit()
+                    .putString("workplaceState", targetState)
+                    .putString("lastTransitionType", eventType)
+                    .putLong("lastTransitionAt", now)
+                    .commit()
+                if (!saved) {
+                    Toast.makeText(this, "ذخیره محلی انجام نشد؛ دوباره تلاش کنید.", Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
+
+                db.collection("attendance").document(userId)
+                    .collection("events").document(eventId).set(record)
+                    .addOnSuccessListener {
+                        Toast.makeText(this, "ثبت دستی $eventType انجام شد.", Toast.LENGTH_LONG).show()
+                        refreshHistory()
+                    }
+                    .addOnFailureListener { error ->
+                        Toast.makeText(this, "رویداد در صف همگام‌سازی قرار گرفت: ${error.message}", Toast.LENGTH_LONG).show()
+                        refreshHistory()
+                    }
+                dialog.dismiss()
+            }
+        }
+        dialog.show()
     }
 
     private fun logout() {
