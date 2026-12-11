@@ -11,6 +11,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 
 class GeofenceReceiver : BroadcastReceiver() {
 
@@ -21,7 +22,7 @@ class GeofenceReceiver : BroadcastReceiver() {
         try {
             val event = GeofencingEvent.fromIntent(intent)
             if (event == null || event.hasError()) {
-                Log.e("AzNoAttendance", "خطا در دریافت رویداد GPS: ${event?.errorCode}")
+                Log.e("AzNoAttendance", "Geofence error: ${event?.errorCode}")
                 pendingResult.finish()
                 return
             }
@@ -35,52 +36,63 @@ class GeofenceReceiver : BroadcastReceiver() {
                 }
             }
 
-            // در اجرای پس‌زمینه به FirebaseAuth.currentUser تکیه نمی‌کنیم؛
-            // بازیابی نشست Firebase ممکن است هنوز کامل نشده باشد.
             val userId = prefs.getString("userId", null)
             if (userId.isNullOrBlank()) {
-                Log.e("AzNoAttendance", "شناسه کارمند روی دستگاه ذخیره نشده است.")
+                Log.w("AzNoAttendance", "No active employee; event ignored.")
                 pendingResult.finish()
                 return
             }
 
             val now = System.currentTimeMillis()
+            val desiredState = if (eventName == "ورود") "inside" else "outside"
+            val previousState = prefs.getString("workplaceState", null)
             val lastType = prefs.getString("lastTransitionType", null)
             val lastAt = prefs.getLong("lastTransitionAt", 0L)
 
-            // جلوگیری از ثبت چندباره یک رویداد یکسان در فاصله کوتاه.
-            if (lastType == eventName && now - lastAt < 90_000L) {
-                Log.i("AzNoAttendance", "رویداد تکراری نادیده گرفته شد: $eventName")
+            // State-based filtering prevents repeated ENTER/EXIT broadcasts from creating duplicate attendance.
+            if (previousState == desiredState ||
+                (lastType == eventName && now - lastAt < 90_000L)
+            ) {
+                Log.i("AzNoAttendance", "Duplicate transition ignored: $eventName")
                 pendingResult.finish()
                 return
             }
 
+            val employeeName = prefs.getString("employeeName", "کارمند") ?: "کارمند"
             val currentTime = SimpleDateFormat(
                 "yyyy/MM/dd - HH:mm:ss",
-                Locale.getDefault()
+                Locale("fa", "IR")
             ).format(Date(now))
-            val employeeName = prefs.getString("employeeName", "کارمند") ?: "کارمند"
-            val eventId = "${if (eventName == "ورود") "enter" else "exit"}_$now"
+            val eventId = UUID.randomUUID().toString()
 
-            prefs.edit()
+            // Commit local state before network work so a rapid repeated broadcast cannot duplicate the event.
+            val localEvents = "${eventName} | ${currentTime} | ${employeeName}\n" +
+                (prefs.getString("events", "") ?: "")
+            val committed = prefs.edit()
+                .putString("workplaceState", desiredState)
                 .putString("lastTransitionType", eventName)
                 .putLong("lastTransitionAt", now)
-                .putString(
-                    "events",
-                    ("$eventName | $currentTime | $employeeName\\n" +
-                        (prefs.getString("events", "") ?: "")).take(4000)
-                )
-                .apply()
+                .putString("events", localEvents.take(4000))
+                .commit()
+
+            if (!committed) {
+                Log.e("AzNoAttendance", "Could not persist transition locally; event not uploaded.")
+                pendingResult.finish()
+                return
+            }
 
             val record = hashMapOf(
+                "eventId" to eventId,
                 "userId" to userId,
                 "employeeName" to employeeName,
                 "eventType" to eventName,
+                "source" to "AUTO_GEOFENCE",
                 "deviceTime" to currentTime,
                 "deviceTimestamp" to now,
                 "timestamp" to FieldValue.serverTimestamp()
             )
 
+            // Firestore Android SDK persists pending writes locally while offline and syncs when connectivity returns.
             FirebaseFirestore.getInstance()
                 .collection("attendance")
                 .document(userId)
@@ -88,16 +100,16 @@ class GeofenceReceiver : BroadcastReceiver() {
                 .document(eventId)
                 .set(record)
                 .addOnSuccessListener {
-                    Log.i("AzNoAttendance", "ثبت موفق: $eventName")
+                    Log.i("AzNoAttendance", "Attendance saved: $eventName")
                     pendingResult.finish()
                 }
                 .addOnFailureListener { error ->
-                    Log.e("AzNoAttendance", "خطا در ثبت ابری؛ رویداد در حافظه دستگاه باقی ماند.", error)
+                    Log.e("AzNoAttendance", "Attendance upload failed; local event retained.", error)
                     pendingResult.finish()
                 }
 
-        } catch (e: Exception) {
-            Log.e("AzNoAttendance", "خطای غیرمنتظره در ثبت رویداد", e)
+        } catch (error: Exception) {
+            Log.e("AzNoAttendance", "Unexpected geofence processing error.", error)
             pendingResult.finish()
         }
     }
