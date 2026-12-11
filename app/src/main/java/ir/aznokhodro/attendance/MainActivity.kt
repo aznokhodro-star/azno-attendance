@@ -264,7 +264,8 @@ class MainActivity : Activity() {
                     GeofenceRegistration.remove(this)
                     attendancePrefs.edit()
                         .remove("userId").remove("employeeName")
-                        .remove("workplaceState")
+                        .remove("workplaceState").remove("lastTransitionType")
+                        .remove("lastTransitionAt")
                         .apply()
                     showManagerDashboard()
                     return@addOnSuccessListener
@@ -273,18 +274,31 @@ class MainActivity : Activity() {
                 db.collection("employees").document(user.uid).get()
                     .addOnSuccessListener { document ->
                         if (!document.exists()) {
+                            GeofenceRegistration.remove(this)
+                            attendancePrefs.edit().remove("userId").remove("employeeName").apply()
                             auth.signOut()
                             showLoginScreen("اطلاعات کارمند در سامانه ثبت نشده است.")
                             return@addOnSuccessListener
                         }
 
                         if (document.getBoolean("active") != true) {
+                            GeofenceRegistration.remove(this)
+                            attendancePrefs.edit().remove("userId").remove("employeeName").apply()
                             auth.signOut()
                             showLoginScreen("حساب کاربری شما غیرفعال است.")
                             return@addOnSuccessListener
                         }
 
                         val name = document.getString("name") ?: "کارمند"
+                        val previousUserId = attendancePrefs.getString("userId", null)
+                        if (previousUserId != user.uid) {
+                            GeofenceRegistration.remove(this)
+                            attendancePrefs.edit()
+                                .remove("workplaceState")
+                                .remove("lastTransitionType")
+                                .remove("lastTransitionAt")
+                                .apply()
+                        }
                         attendancePrefs.edit()
                             .putString("userId", user.uid)
                             .putString("employeeName", name)
